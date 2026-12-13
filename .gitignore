@@ -1,0 +1,10 @@
+# Build
+build/
+*.o
+notchlog
+notchlog_tests
+
+# Dados de runtime e testes locais
+data/
+data_dev/
+tmp/
