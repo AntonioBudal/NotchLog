@@ -1,13 +1,18 @@
 /*
- * main.c — linha de comando do Notchlog (contratos em specs/001-http-json-core/contracts/cli.md
- * e specs/002-storage-auth/contracts/cli.md).
+ * main.c — linha de comando do Notchlog (contratos em specs/001-http-json-core/contracts/cli.md,
+ * specs/002-storage-auth/contracts/cli.md e specs/003-content-quiz-config/contracts/cli.md).
  *
  * notchlog [--bind ENDEREÇO] [--port PORTA] [--threads N] [--root DIR]
- *          [--data-dir DIR] [--allow-signup] [--secure-cookie] [--quiet] [--help]
+ *          [--data-dir DIR] [--content-dir DIR] [--allow-signup] [--secure-cookie] [--quiet]
+ *          [--help]
  * notchlog user-add [--data-dir DIR] <username>        (ver cli.h)
  *
  * Códigos de saída: 0 (parada por SIGINT/SIGTERM ou --help), 1 (falha de inicialização:
- * porta, pasta de dados em uso, users.json inválido…), 2 (argumento inválido).
+ * conteúdo inválido, porta, pasta de dados em uso, users.json inválido…), 2 (argumento
+ * inválido).
+ *
+ * Ordem de inicialização: content_load → storage_open → auth_open → server_start (o conteúdo
+ * é lido antes de tocar na pasta de dados); encerramento na ordem inversa.
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -19,19 +24,22 @@
 
 #include "auth.h"
 #include "cli.h"
+#include "content.h"
 #include "server.h"
 #include "storage.h"
 
 static void usage(FILE *f) {
     fputs("uso: notchlog [--bind ENDEREÇO] [--port PORTA] [--threads N] [--root DIR]\n"
-          "                [--data-dir DIR] [--allow-signup] [--secure-cookie] [--quiet] "
-          "[--help]\n"
+          "                [--data-dir DIR] [--content-dir DIR] [--allow-signup]\n"
+          "                [--secure-cookie] [--quiet] [--help]\n"
           "       notchlog user-add [--data-dir DIR] <username>\n"
           "  --bind ENDEREÇO  endereço IPv4/IPv6 de escuta (padrão 127.0.0.1)\n"
           "  --port PORTA     porta 0–65535 (padrão 8080; 0 = efêmera)\n"
           "  --threads N      workers do pool, 4–8 (padrão 4)\n"
           "  --root DIR       base de web/ e third_party/vue/ (padrão .)\n"
           "  --data-dir DIR   pasta de dados (padrão data; relativa ao diretório atual)\n"
+          "  --content-dir DIR conteúdo editável: quiz, regras, temas, textos, presets\n"
+          "                   (padrão <--root>/content)\n"
           "  --allow-signup   habilita o cadastro pela web (POST /api/auth/register)\n"
           "  --secure-cookie  acrescenta Secure ao cookie de sessão (atrás de proxy HTTPS)\n"
           "  --quiet          não registra uma linha por requisição\n"
@@ -79,6 +87,7 @@ int main(int argc, char **argv) {
     auth_config_default(&acfg);
     const char *root = ".";
     const char *data_dir = "data";
+    const char *content_dir = NULL;
     bool quiet = false;
 
     for (int i = 1; i < argc; i++) {
@@ -98,6 +107,11 @@ int main(int argc, char **argv) {
             if (val == NULL || *val == '\0')
                 return bad_arg("diretório inválido para --data-dir", val);
             data_dir = val;
+        } else if (strcmp(a, "--content-dir") == 0) {
+            const char *val = ++i < argc ? argv[i] : NULL;
+            if (val == NULL || *val == '\0')
+                return bad_arg("diretório inválido para --content-dir", val);
+            content_dir = val;
         } else if (strcmp(a, "--bind") == 0) {
             const char *val = ++i < argc ? argv[i] : NULL;
             unsigned char tmp[16];
@@ -126,22 +140,37 @@ int main(int argc, char **argv) {
 
     char *web = join_path(root, "web");
     char *vendor = join_path(root, "third_party/vue");
-    if (web == NULL || vendor == NULL) {
+    char *content_def = join_path(root, "content");
+    if (web == NULL || vendor == NULL || content_def == NULL) {
         fprintf(stderr, "notchlog: sem memória\n");
         free(web);
         free(vendor);
+        free(content_def);
         return 1;
     }
     cfg.web_root = web;
     cfg.vendor_root = vendor;
     cfg.log = quiet ? NULL : stderr;
 
+    /* Conteúdo primeiro: inválido → sai sem criar nem travar a pasta de dados. */
+    content *ct = NULL;
+    char msg[512];
+    if (content_load(content_dir ? content_dir : content_def, &ct, msg, sizeof msg) != 0) {
+        fprintf(stderr, "notchlog: %s\n", msg);
+        free(web);
+        free(vendor);
+        free(content_def);
+        return 1;
+    }
+    free(content_def);
+    cfg.content = ct;
+
     /* Pasta de dados e contas antes do servidor (a trava recusa outro processo). */
     storage *st = NULL;
     long holder = 0;
-    char msg[512];
     if (storage_open(data_dir, stderr, &st, &holder, msg, sizeof msg) != 0) {
         fprintf(stderr, "notchlog: %s\n", msg);
+        content_free(ct);
         free(web);
         free(vendor);
         return 1;
@@ -154,6 +183,7 @@ int main(int argc, char **argv) {
         else
             fprintf(stderr, "notchlog: %s\n", msg);
         storage_close(st);
+        content_free(ct);
         free(web);
         free(vendor);
         return 1;
@@ -174,6 +204,7 @@ int main(int argc, char **argv) {
         if (quiet) fprintf(stderr, "notchlog: falha ao iniciar: %s\n", strerror(errno));
         auth_close(au);
         storage_close(st);
+        content_free(ct);
         free(web);
         free(vendor);
         return 1;
@@ -192,6 +223,7 @@ int main(int argc, char **argv) {
     server_stop(s);
     auth_close(au);
     storage_close(st);
+    content_free(ct);
     free(web);
     free(vendor);
     return 0;

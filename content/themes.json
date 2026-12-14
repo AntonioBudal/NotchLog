@@ -1,0 +1,78 @@
+{
+  "v": 1,
+  "temas": [
+    {
+      "id": "claro",
+      "texto": "tema.claro",
+      "tokens": {
+        "--bg": "#f7f7f5",
+        "--surface": "#ffffff",
+        "--text": "#1f2328",
+        "--muted": "#6b7078",
+        "--border": "#d9dbde",
+        "--accent": "#4a6a8a",
+        "--cal-0": "#ececea",
+        "--cal-1": "#c9d3dc",
+        "--cal-2": "#a2b4c4",
+        "--cal-3": "#768fa7",
+        "--cal-4": "#4a6a8a",
+        "--font-body": "system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "--font-mono": "ui-monospace, \"Cascadia Mono\", Menlo, monospace"
+      }
+    },
+    {
+      "id": "escuro",
+      "texto": "tema.escuro",
+      "tokens": {
+        "--bg": "#1b1d20",
+        "--surface": "#24272b",
+        "--text": "#e4e6e9",
+        "--muted": "#9aa0a8",
+        "--border": "#3a3e44",
+        "--accent": "#8aa4bd",
+        "--cal-0": "#2a2d31",
+        "--cal-1": "#3c4a57",
+        "--cal-2": "#50667a",
+        "--cal-3": "#6b859e",
+        "--cal-4": "#8aa4bd",
+        "--font-body": "system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "--font-mono": "ui-monospace, \"Cascadia Mono\", Menlo, monospace"
+      }
+    }
+  ],
+  "fontes": [
+    {
+      "id": "sistema",
+      "texto": "fonte.sistema",
+      "tokens": {
+        "--font-body": "system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "--font-mono": "ui-monospace, \"Cascadia Mono\", Menlo, monospace"
+      }
+    },
+    {
+      "id": "serifa",
+      "texto": "fonte.serifa",
+      "tokens": {
+        "--font-body": "Georgia, \"Times New Roman\", serif",
+        "--font-mono": "ui-monospace, \"Cascadia Mono\", Menlo, monospace"
+      }
+    },
+    {
+      "id": "mono",
+      "texto": "fonte.mono",
+      "tokens": {
+        "--font-body": "ui-monospace, \"Cascadia Mono\", Menlo, monospace",
+        "--font-mono": "ui-monospace, \"Cascadia Mono\", Menlo, monospace"
+      }
+    }
+  ],
+  "densidades": {
+    "compacta": "densidade.compacta",
+    "espacada": "densidade.espacada"
+  },
+  "padrao": {
+    "paleta": "claro",
+    "fonte": "sistema",
+    "densidade": "compacta"
+  }
+}

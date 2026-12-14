@@ -22,8 +22,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "config.h"
 #include "json.h"
 #include "monocypher.h"
+#include "quiz.h"
 
 #define QUEUE_CAP 64
 #define MAX_THREADS 8
@@ -321,6 +323,55 @@ static void send_error_code(conn *c, int status, const char *code, const char *e
     send_response(c, status, "application/json", body, (size_t)n, extra);
 }
 
+/* Erro com detalhe: {"error":"<code>","<key>":"<value>","v":1}. value NULL → sem detalhe.
+ * O valor passa pelo gerador JSON (escape correto, UTF-8 validado). */
+static void send_error_detail(conn *c, int status, const char *code, const char *key,
+                              const char *value) {
+    if (value == NULL) {
+        send_error_code(c, status, code, NULL);
+        return;
+    }
+    json_value *o = json_new_object();
+    json_value *e = json_new_string(code, strlen(code));
+    json_value *d = json_new_string(value, strlen(value));
+    json_value *v = json_new_number(1);
+    char *text = NULL;
+    size_t len = 0;
+    if (o != NULL && e != NULL && json_object_set(o, "error", 5, e) == 0) {
+        e = NULL;
+        if (d != NULL && json_object_set(o, key, strlen(key), d) == 0) {
+            d = NULL;
+            if (v != NULL && json_object_set(o, "v", 1, v) == 0) {
+                v = NULL;
+                text = json_serialize(o, &len);
+            }
+        }
+    }
+    json_free(e);
+    json_free(d);
+    json_free(v);
+    json_free(o);
+    if (text == NULL) {
+        send_error_code(c, status, code, NULL); /* ex.: detalhe com UTF-8 inválido */
+        return;
+    }
+    send_response(c, status, "application/json", text, len, NULL);
+    free(text);
+}
+
+/* Serializa e envia doc (que é liberado). NULL → 500 internal. */
+static void send_json(conn *c, int status, json_value *doc) {
+    size_t len = 0;
+    char *text = doc ? json_serialize(doc, &len) : NULL;
+    json_free(doc);
+    if (text == NULL) {
+        send_error_code(c, 500, "internal", NULL);
+        return;
+    }
+    send_response(c, status, "application/json", text, len, NULL);
+    free(text);
+}
+
 /* Responde 200/201 com {"id","username","v":1}. */
 static void send_user(conn *c, int status, const auth_user *u, const char *extra) {
     json_value *o = json_new_object();
@@ -505,7 +556,232 @@ static void api_test_whoami_write(conn *c, const api_ctx *x) {
 static void api_test_mutable(conn *c, const api_ctx *x) { send_user(c, 200, x->user, NULL); }
 #endif
 
-typedef enum { NEEDS_NOTHING, NEEDS_AUTH, NEEDS_AUTH_AND_STORAGE } route_needs;
+
+/* ------------------------------------------------------------------------------------ */
+/* Conteúdo, quiz e configuração (003)                                                   */
+
+#define NO_CACHE "Cache-Control: no-cache\r\n"
+
+static void send_content(conn *c, content_json_kind k) {
+    size_t len;
+    const char *body = content_json(c->s->cfg.content, k, &len);
+    send_response(c, 200, "application/json", body, len, NO_CACHE);
+}
+
+static void api_content_all(conn *c, const api_ctx *x) {
+    (void)x;
+    send_content(c, CONTENT_JSON_ALL);
+}
+
+static void api_content_themes(conn *c, const api_ctx *x) {
+    (void)x;
+    send_content(c, CONTENT_JSON_THEMES);
+}
+
+static void api_content_strings(conn *c, const api_ctx *x) {
+    (void)x;
+    send_content(c, CONTENT_JSON_STRINGS);
+}
+
+static void api_content_presets(conn *c, const api_ctx *x) {
+    (void)x;
+    send_content(c, CONTENT_JSON_PRESETS);
+}
+
+static void api_quiz(conn *c, const api_ctx *x) {
+    (void)x;
+    send_content(c, CONTENT_JSON_QUIZ);
+}
+
+/* Erros de config_result que podem sair de config_load/config_save. */
+static void send_config_failure(conn *c, config_result r) {
+    send_error_code(c, 500, r == CONFIG_ERR_UNREADABLE ? "config_unreadable" : "internal", NULL);
+}
+
+/* {"v":1,"config":cfg[,"sobrescritas":sobr]} — sobr é consumido. */
+static json_value *wrap_config(const content *ct, const user_config *cfg, json_value *sobr) {
+    json_value *o = json_new_object();
+    json_value *v = json_new_number(1);
+    json_value *doc = config_to_json(ct, cfg);
+    bool ok = o != NULL && v != NULL && doc != NULL && json_object_set(o, "v", 1, v) == 0;
+    if (ok) v = NULL;
+    ok = ok && json_object_set(o, "config", 6, doc) == 0;
+    if (ok) doc = NULL;
+    if (ok && sobr != NULL) {
+        ok = json_object_set(o, "sobrescritas", 12, sobr) == 0;
+        if (ok) sobr = NULL;
+    }
+    json_free(v);
+    json_free(doc);
+    json_free(sobr);
+    if (!ok) {
+        json_free(o);
+        return NULL;
+    }
+    return o;
+}
+
+/*
+ * preview (save = false) e submit (save = true): corpo e respostas validados FORA do lock;
+ * depois, sob storage_user_lock(id da sessão): config_load → quiz_apply → quiz_concluido e
+ * quiz_respostas → (config_save) → unlock.
+ */
+static void quiz_run(conn *c, const api_ctx *x, bool save) {
+    const content *ct = c->s->cfg.content;
+    storage *st = c->s->cfg.storage;
+    const char *id = x->user->id;
+
+    json_value *body = json_parse(x->body ? x->body : "", x->body_len, NULL, NULL);
+    quiz_answers ans;
+    const char *pergunta = NULL;
+    quiz_result qr = body ? quiz_parse_answers(ct, body, &ans, &pergunta) : QUIZ_ERR_INVALID_BODY;
+    if (qr == QUIZ_ERR_INVALID_ANSWERS) {
+        send_error_detail(c, 400, "invalid_answers", "pergunta", pergunta);
+        json_free(body);
+        return;
+    }
+    json_free(body);
+    if (qr != QUIZ_OK) {
+        send_error_code(c, 400, "invalid_body", NULL);
+        return;
+    }
+    json_value *norm = quiz_answers_to_json(ct, &ans);
+    if (norm == NULL) {
+        send_error_code(c, 500, "internal", NULL);
+        return;
+    }
+
+    if (storage_user_lock(st, id) != 0) {
+        json_free(norm);
+        send_error_code(c, 500, "internal", NULL);
+        return;
+    }
+    user_config cur, res;
+    bool exists = false;
+    uint32_t touched = 0;
+    json_value *out = NULL;
+    int status = 200;
+    const char *code = NULL;
+    config_result cr = config_load(ct, st, id, storage_log(st), &cur, &exists);
+    if (cr != CONFIG_OK) {
+        status = 500;
+        code = cr == CONFIG_ERR_UNREADABLE ? "config_unreadable" : "internal";
+    } else {
+        qr = quiz_apply(ct, &ans, &cur, &res, &touched);
+        if (qr == QUIZ_ERR_INVALID_RESULT) {
+            status = 422;
+            code = "invalid_quiz_result";
+        } else if (qr != QUIZ_OK) {
+            status = 500;
+            code = "internal";
+        } else {
+            res.quiz_concluido = true;
+            json_free(res.quiz_respostas);
+            res.quiz_respostas = norm;
+            norm = NULL;
+            if (save) {
+                if (config_save(ct, st, id, &res) != CONFIG_OK) {
+                    status = 500;
+                    code = "internal";
+                } else {
+                    out = wrap_config(ct, &res, NULL);
+                }
+            } else {
+                out = wrap_config(ct, &res,
+                                  quiz_overwrites(ct, &cur, &res, touched, exists));
+            }
+            config_clear(&res);
+        }
+        config_clear(&cur);
+    }
+    storage_user_unlock(st, id);
+    json_free(norm);
+
+    if (code != NULL) send_error_code(c, status, code, NULL);
+    else send_json(c, 200, out);
+}
+
+static void api_quiz_preview(conn *c, const api_ctx *x) { quiz_run(c, x, false); }
+
+static void api_quiz_submit(conn *c, const api_ctx *x) { quiz_run(c, x, true); }
+
+static void api_config_get(conn *c, const api_ctx *x) {
+    const content *ct = c->s->cfg.content;
+    storage *st = c->s->cfg.storage;
+    const char *id = x->user->id;
+    if (storage_user_lock(st, id) != 0) {
+        send_error_code(c, 500, "internal", NULL);
+        return;
+    }
+    user_config cur;
+    config_result r = config_load(ct, st, id, storage_log(st), &cur, NULL);
+    storage_user_unlock(st, id);
+    if (r != CONFIG_OK) {
+        send_config_failure(c, r);
+        return;
+    }
+    json_value *doc = config_to_json(ct, &cur);
+    config_clear(&cur);
+    send_json(c, 200, doc);
+}
+
+static void api_config_put(conn *c, const api_ctx *x) {
+    const content *ct = c->s->cfg.content;
+    storage *st = c->s->cfg.storage;
+    const char *id = x->user->id;
+
+    json_value *body = json_parse(x->body ? x->body : "", x->body_len, NULL, NULL);
+    if (body == NULL) {
+        send_error_code(c, 400, "invalid_body", NULL);
+        return;
+    }
+    user_config next;
+    char fbuf[96];
+    const char *campo = NULL;
+    config_result r = config_from_put(ct, body, &next, fbuf, sizeof fbuf, &campo);
+    if (r != CONFIG_OK) {
+        /* campo pode apontar para fbuf ou texto estático, nunca para body. */
+        json_free(body);
+        if (r == CONFIG_ERR_INTERNAL) send_error_code(c, 500, "internal", NULL);
+        else send_error_detail(c, 400, config_result_code(r), "campo", campo);
+        return;
+    }
+    json_free(body);
+
+    if (storage_user_lock(st, id) != 0) {
+        config_clear(&next);
+        send_error_code(c, 500, "internal", NULL);
+        return;
+    }
+    user_config cur;
+    json_value *doc = NULL;
+    r = config_load(ct, st, id, storage_log(st), &cur, NULL);
+    if (r == CONFIG_OK) {
+        /* Os campos do quiz só mudam pelo quiz: preserva os gravados. */
+        next.quiz_concluido = cur.quiz_concluido;
+        json_free(next.quiz_respostas);
+        next.quiz_respostas = cur.quiz_respostas;
+        cur.quiz_respostas = NULL;
+        config_clear(&cur);
+        r = config_save(ct, st, id, &next);
+        if (r == CONFIG_OK) doc = config_to_json(ct, &next);
+    }
+    storage_user_unlock(st, id);
+    config_clear(&next);
+    if (r != CONFIG_OK) {
+        send_config_failure(c, r);
+        return;
+    }
+    send_json(c, 200, doc);
+}
+
+typedef enum {
+    NEEDS_NOTHING,
+    NEEDS_AUTH,
+    NEEDS_AUTH_AND_STORAGE,
+    NEEDS_CONTENT, /* só cfg.content */
+    NEEDS_ALL      /* cfg.content + cfg.auth + cfg.storage */
+} route_needs;
 
 typedef struct {
     const char *path;
@@ -522,6 +798,15 @@ static const api_route api_routes[] = {
     {"/api/auth/login", "POST", NEEDS_AUTH, false, false, api_login},
     {"/api/auth/logout", "POST", NEEDS_AUTH, false, false, api_logout},
     {"/api/auth/me", "GET", NEEDS_AUTH, true, false, api_me},
+    {"/api/content", "GET", NEEDS_CONTENT, false, false, api_content_all},
+    {"/api/content/themes", "GET", NEEDS_CONTENT, false, false, api_content_themes},
+    {"/api/content/strings", "GET", NEEDS_CONTENT, false, false, api_content_strings},
+    {"/api/content/presets", "GET", NEEDS_CONTENT, false, false, api_content_presets},
+    {"/api/quiz", "GET", NEEDS_ALL, true, false, api_quiz},
+    {"/api/quiz/preview", "POST", NEEDS_ALL, true, false, api_quiz_preview},
+    {"/api/quiz/submit", "POST", NEEDS_ALL, true, false, api_quiz_submit},
+    {"/api/config", "GET", NEEDS_ALL, true, false, api_config_get},
+    {"/api/config", "PUT", NEEDS_ALL, true, false, api_config_put},
 #ifdef NOTCHLOG_TEST_HOOKS
     {"/api/_test/whoami-write", "POST", NEEDS_AUTH_AND_STORAGE, true, false,
      api_test_whoami_write},
@@ -535,6 +820,9 @@ static bool route_available(const server *s, const api_route *r) {
     switch (r->needs) {
     case NEEDS_AUTH: return s->cfg.auth != NULL;
     case NEEDS_AUTH_AND_STORAGE: return s->cfg.auth != NULL && s->cfg.storage != NULL;
+    case NEEDS_CONTENT: return s->cfg.content != NULL;
+    case NEEDS_ALL:
+        return s->cfg.content != NULL && s->cfg.auth != NULL && s->cfg.storage != NULL;
     default: return true;
     }
 }
@@ -768,6 +1056,7 @@ void server_config_default(server_config *cfg) {
     cfg->log = stderr;
     cfg->auth = NULL;
     cfg->storage = NULL;
+    cfg->content = NULL;
 }
 
 uint16_t server_port(const server *s) { return s->port; }

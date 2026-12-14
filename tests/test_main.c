@@ -100,6 +100,20 @@ SUITE(auth_api_register);
 SUITE(auth_api_secrets);
 SUITE(auth_concurrency);
 SUITE(storage_concurrency);
+SUITE(content_load);
+SUITE(content_themes);
+SUITE(content_quiz_rules);
+SUITE(quiz_answers);
+SUITE(quiz_apply);
+SUITE(config_core);
+SUITE(config_api_quiz);
+SUITE(quiz_overwrites);
+SUITE(config_api_preview);
+SUITE(config_put);
+SUITE(config_load_fallback);
+SUITE(config_api_rw);
+SUITE(content_api);
+SUITE(config_concurrency);
 
 static const struct {
     const char *name;
@@ -133,6 +147,20 @@ static const struct {
     {"auth_api_secrets", suite_auth_api_secrets},
     {"auth_concurrency", suite_auth_concurrency},
     {"storage_concurrency", suite_storage_concurrency},
+    {"content_load", suite_content_load},
+    {"content_themes", suite_content_themes},
+    {"content_quiz_rules", suite_content_quiz_rules},
+    {"quiz_answers", suite_quiz_answers},
+    {"quiz_apply", suite_quiz_apply},
+    {"config_core", suite_config_core},
+    {"config_api_quiz", suite_config_api_quiz},
+    {"quiz_overwrites", suite_quiz_overwrites},
+    {"config_api_preview", suite_config_api_preview},
+    {"config_put", suite_config_put},
+    {"config_load_fallback", suite_config_load_fallback},
+    {"config_api_rw", suite_config_api_rw},
+    {"content_api", suite_content_api},
+    {"config_concurrency", suite_config_concurrency},
 };
 
 static double now_ms(void) {
@@ -147,7 +175,7 @@ int main(void) {
         unsigned long f0 = harness_failures, c0 = harness_checks;
         double t0 = now_ms();
         suites[i].fn();
-        printf("%-18s %6lu checks %4lu failed %9.1f ms\n", suites[i].name,
+        printf("%-20s %6lu checks %4lu failed %9.1f ms\n", suites[i].name,
                harness_checks - c0, harness_failures - f0, now_ms() - t0);
         fflush(stdout);
     }

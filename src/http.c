@@ -36,6 +36,7 @@ static const struct {
     {413, "Content Too Large", "payload_too_large"},
     {414, "URI Too Long", "uri_too_long"},
     {415, "Unsupported Media Type", "unsupported_media_type"},
+    {422, "Unprocessable Content", "unprocessable"},
     {429, "Too Many Requests", "too_many_attempts"},
     {431, "Request Header Fields Too Large", "header_fields_too_large"},
     {500, "Internal Server Error", "internal_error"},
@@ -59,6 +60,10 @@ size_t http_format_head(char *out, size_t cap, int status, const char *content_t
                         size_t content_length, const char *extra) {
     if (out == NULL || cap == 0) return 0;
     int n;
+    /* Um Cache-Control em extra substitui o padrão no-store (rotas de conteúdo: no-cache). */
+    const char *cc = (extra != NULL && strstr(extra, "Cache-Control:") != NULL)
+                         ? ""
+                         : "Cache-Control: no-store\r\n";
     if (content_type != NULL) {
         n = snprintf(out, cap,
                      "HTTP/1.1 %d %s\r\n"
@@ -66,9 +71,9 @@ size_t http_format_head(char *out, size_t cap, int status, const char *content_t
                      "Content-Length: %zu\r\n"
                      "Connection: close\r\n"
                      "X-Content-Type-Options: nosniff\r\n"
-                     "Cache-Control: no-store\r\n"
+                     "%s"
                      "%s\r\n",
-                     status, http_reason(status), content_type, content_length,
+                     status, http_reason(status), content_type, content_length, cc,
                      extra ? extra : "");
     } else {
         n = snprintf(out, cap,
@@ -76,9 +81,9 @@ size_t http_format_head(char *out, size_t cap, int status, const char *content_t
                      "Content-Length: %zu\r\n"
                      "Connection: close\r\n"
                      "X-Content-Type-Options: nosniff\r\n"
-                     "Cache-Control: no-store\r\n"
+                     "%s"
                      "%s\r\n",
-                     status, http_reason(status), content_length, extra ? extra : "");
+                     status, http_reason(status), content_length, cc, extra ? extra : "");
     }
     if (n < 0 || (size_t)n >= cap) {
         out[0] = '\0';

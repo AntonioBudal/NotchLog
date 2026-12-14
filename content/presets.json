@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "presets": [
+    {"id": "personalizado", "texto": "preset.personalizado"}
+  ]
+}

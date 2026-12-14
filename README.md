@@ -7,7 +7,8 @@ Monocypher vendorizado) e o frontend é Vue 3 sem etapa de build.
 Esta versão traz a base de infraestrutura: um servidor HTTP/1.1 local com pool fixo de
 threads, que responde `GET /api/health`, serve a interface (`web/`) e o Vue
 (`third_party/vue/`), um leitor/gerador JSON estrito, armazenamento em texto legível com
-gravação atômica e contas com login por cookie de sessão.
+gravação atômica, contas com login por cookie de sessão, conteúdo editável em `content/`
+(temas, textos, quiz inicial) e a configuração de cada usuário.
 
 ## Requisitos
 
@@ -39,13 +40,14 @@ Por padrão escuta em `http://127.0.0.1:8080` com 4 threads. Abra esse endereço
 | `--threads N` | `4` | Tamanho do pool de workers (4–8) |
 | `--root DIR` | `.` | Base de `web/` e `third_party/vue/` |
 | `--data-dir DIR` | `data` | Pasta de dados (criada com 0700 se não existir; relativa ao diretório atual, não a `--root`) |
+| `--content-dir DIR` | `<--root>/content` | Conteúdo editável (ver "Conteúdo" abaixo) |
 | `--allow-signup` | desligado | Habilita o cadastro pela web (`POST /api/auth/register`) |
 | `--secure-cookie` | desligado | Acrescenta `Secure` ao cookie de sessão |
 | `--quiet` | desligado | Não registra uma linha por requisição |
 | `--help` | — | Mostra a ajuda |
 
-Códigos de saída: 0 (parada normal), 1 (falha ao iniciar, ex.: porta em uso, pasta de dados
-em uso por outro processo ou `users.json` inválido), 2 (argumento inválido).
+Códigos de saída: 0 (parada normal), 1 (falha ao iniciar, ex.: conteúdo inválido, porta em uso,
+pasta de dados em uso por outro processo ou `users.json` inválido), 2 (argumento inválido).
 
 Use `--secure-cookie` sempre que o Notchlog for acessado por HTTPS (por exemplo, atrás de um
 proxy reverso com TLS): sem ele o navegador também enviaria o cookie de sessão por HTTP puro.
@@ -56,6 +58,9 @@ Rotas:
 - `GET /api/health` → `{"status":"ok","v":1}`
 - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`,
   `GET /api/auth/me` (ver "Contas" abaixo)
+- `GET /api/content`, `/api/content/themes`, `/api/content/strings`, `/api/content/presets`
+  (públicas) e `GET /api/quiz`, `POST /api/quiz/preview`, `POST /api/quiz/submit`,
+  `GET`/`PUT /api/config` (com sessão) — ver "Conteúdo" e "Configuração" abaixo
 - `/vendor/<arquivo>` → `third_party/vue/<arquivo>`
 - `/<caminho>` → `web/<caminho>` (`/` serve `web/index.html`)
 
@@ -112,6 +117,74 @@ Tudo é texto UTF-8 legível com `"v":1`. Documentos JSON são gravados de forma
 removida antes do próximo acréscimo. Se `users.json` estiver inválido, o servidor não inicia
 e o arquivo não é alterado. Em testes manuais use `tmp/` ou `data_dev/`, nunca `data/`.
 
+## Conteúdo (`content/`)
+
+Textos, temas, presets e o quiz inicial ficam em JSON, fora do código. O servidor lê a pasta
+uma vez ao iniciar; para mudar algo, edite o arquivo e reinicie. Formatos completos em
+[specs/003-content-quiz-config/contracts/files.md](specs/003-content-quiz-config/contracts/files.md).
+
+| Arquivo | Controla |
+|---|---|
+| `strings.json` | Todos os textos da interface (`"textos": {"chave": "texto"}`); os outros arquivos citam só as chaves |
+| `themes.json` | Paletas (`temas`), fontes (`fontes`), rótulos das densidades `compacta`/`espacada` e o tema padrão (`padrao`) |
+| `presets.json` | Presets; na v1 só `personalizado` |
+| `quiz.json` | Perguntas do quiz inicial (`unica` ou `multipla`, com `min`/`max`) e suas opções |
+| `quiz_rules.json` | Regras `{"se": [condições em E], "definir": {campo: valor}}`, avaliadas na ordem do arquivo; a última que escreve um campo vence |
+
+Cada tema preenche exatamente estes 13 tokens CSS, e os estilos da interface só consomem
+esses tokens: `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--accent`,
+`--cal-0` a `--cal-4`, `--font-body`, `--font-mono`. Cada fonte define só `--font-body` e
+`--font-mono`. Valores aceitam 1 a 128 caracteres de `A-Z a-z 0-9`, espaço e `# , . % ( ) - _
++ / " '`, com aspas balanceadas e sem `/*`, `url(`, `expression(` ou `image(` (cores como
+`#1f2328` ou `rgb(10, 20, 30)` e pilhas de fontes do sistema).
+
+Os campos que as regras podem definir são `ordem_areas`, `area_visivel.<área>`,
+`visualizacao.<área>`, `tema.paleta`, `tema.fonte` e `tema.densidade`. As áreas
+(`tarefas`, `projetos`, `habitos_criar`, `habitos_perder`) e o catálogo de visualizações
+(`lista` em tarefas e projetos; `lista`, `calendario`, `linha_tempo` nos hábitos) são
+estrutura do produto e ficam no código.
+
+Qualquer erro impede o boot, antes de tocar na pasta de dados, com saída 1 e uma mensagem
+que aponta o arquivo e o item. Chaves desconhecidas também são erro (pegam digitação):
+
+```text
+notchlog: content/themes.json: tema "escuro": token não permitido "--sombra"
+notchlog: content/quiz_rules.json: regra 3: opção desconhecida "talvez" na pergunta "inicio"
+notchlog: content/quiz.json: ausente
+```
+
+## Configuração do usuário
+
+Cada usuário pode ter `data/users/<id>/config.json` (gravado atomicamente, chaves nesta
+ordem):
+
+```json
+{"v":1,
+ "areas":[{"id":"habitos_criar","visivel":true,"visualizacao":"calendario"}, "...as 4 áreas, na ordem escolhida"],
+ "visualizacoes_habitos":{"0f3a9c2e7b1d4e55":"linha_tempo"},
+ "tema":{"paleta":"escuro","fonte":"sistema","densidade":"compacta"},
+ "quiz_concluido":true,
+ "quiz_respostas":{"areas":["tarefas","habitos_criar"],"paleta":"escuro"}}
+```
+
+Sem arquivo vale o padrão: as 4 áreas visíveis, a primeira visualização de cada área e o
+tema padrão de `themes.json`. Rotas (todas com `"v":1`; erros com detalhe trazem `"campo"`
+ou `"pergunta"`):
+
+| Rota | Efeito |
+|---|---|
+| `GET /api/content` (e `/themes`, `/strings`, `/presets`) | Temas com tokens, fontes, densidades, padrão, catálogo de visualizações, textos e presets; sem sessão, `Cache-Control: no-cache`; nunca expõe perguntas nem regras |
+| `GET /api/quiz` | Perguntas e opções com textos resolvidos |
+| `POST /api/quiz/preview` | `{"respostas":{…}}` → `{"config","sobrescritas":[{"campo","de","para"}]}`, sem gravar |
+| `POST /api/quiz/submit` | Aplica as regras sobre a configuração atual (só os campos tocados mudam), marca `quiz_concluido` e grava; `400 invalid_answers`, `422 invalid_quiz_result` |
+| `GET /api/config` | Configuração gravada ou o padrão (nada é criado) |
+| `PUT /api/config` | Substitui áreas, visualizações e tema; preserva os campos do quiz; `400 invalid_body`/`invalid_areas`/`invalid_view`/`invalid_palette`/`invalid_font`/`invalid_density` |
+
+Um `config.json` ilegível gera `500 config_unreadable` e nunca é sobrescrito. Uma paleta,
+fonte ou visualização removida do conteúdo cai no padrão na leitura, com aviso no log.
+Contrato completo em
+[specs/003-content-quiz-config/contracts/http-content-quiz-config.md](specs/003-content-quiz-config/contracts/http-content-quiz-config.md).
+
 ## Testar
 
 ```sh
@@ -143,12 +216,17 @@ TSan do gcc 13 aborta com `unexpected memory mapping` em kernels com ASLR de alt
 | `src/server.h`, `src/server.c` | Socket, fila + pool de pthreads, leitura com prazo, tabela de rotas `/api/`, middleware de sessão, estáticos confinados, log, parada limpa |
 | `src/storage.h`, `src/storage.c` | `getrandom`, IDs, trava da pasta de dados, documentos atômicos, logs JSONL, mutex por usuário |
 | `src/auth.h`, `src/auth.c` | Nomes e senhas, Argon2i/PHC, índice `users.json`, cadastro, login com limitação de tentativas, sessões, cookies |
+| `src/content.h`, `src/content.c` | Leitura e validação de `content/` no boot (tokens, referências, regras compiladas) e respostas públicas pré-serializadas; imutável depois do boot |
+| `src/config.h`, `src/config.c` | Configuração do usuário: catálogo de visualizações, padrão, JSON ↔ struct (estrito no PUT, tolerante na leitura), gravação atômica |
+| `src/quiz.h`, `src/quiz.c` | Motor do quiz (puro): respostas normalizadas, regras em ordem, campos tocados, sobrescritas |
 | `src/cli.h`, `src/cli.c` | Subcomando `user-add` |
 | `src/main.c` | Linha de comando e sinais |
 | `tests/harness.h`, `tests/test_main.c` | Mini-harness (`CHECK*`) e runner com a lista de suites |
 | `tests/net_util.*`, `tests/fixtures.*` | Cliente TCP de teste, árvore temporária de arquivos e pastas de dados em `tmp/` |
-| `tests/auth_fixture.*` | storage + auth temporários com Argon2i barato e relógio falso |
-| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, concorrência |
+| `tests/auth_fixture.*` | storage + auth (+ conteúdo) temporários com Argon2i barato e relógio falso |
+| `tests/content_fixture.*` | `content/` mínimo e válido em `tmp/`, com troca de arquivos para variantes inválidas |
+| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, conteúdo, quiz, configuração, concorrência |
+| `content/` | Conteúdo editável: textos, temas, presets, quiz e regras |
 | `web/` | Interface (por enquanto, uma página placeholder) |
 | `third_party/` | Monocypher e Vue vendorizados (somente leitura) |
 
@@ -158,5 +236,6 @@ os valores de retorno.
 ## Validação ponta a ponta
 
 Os roteiros manuais (curl, navegador, opções inválidas, contas) estão em
-[specs/001-http-json-core/quickstart.md](specs/001-http-json-core/quickstart.md) e
-[specs/002-storage-auth/quickstart.md](specs/002-storage-auth/quickstart.md).
+[specs/001-http-json-core/quickstart.md](specs/001-http-json-core/quickstart.md),
+[specs/002-storage-auth/quickstart.md](specs/002-storage-auth/quickstart.md) e
+[specs/003-content-quiz-config/quickstart.md](specs/003-content-quiz-config/quickstart.md).

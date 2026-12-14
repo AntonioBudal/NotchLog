@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "fixtures.h"
+#include "net_util.h"
 
 static double fake_clock(void *ctx) {
     af_env *env = ctx;
@@ -63,9 +64,46 @@ int af_reopen_auth(af_env *env, const auth_config *cfg) {
     return 0;
 }
 
+int af_open_with_content(af_env *env, const auth_config *cfg, const char *content_dir) {
+    if (af_open(env, cfg) != 0) return -1;
+    char err[512];
+    if (content_load(content_dir, &env->c, err, sizeof err) != 0) {
+        fprintf(stderr, "af_open_with_content: %s\n", err);
+        return -1;
+    }
+    return 0;
+}
+
+bool af_login_cookie(af_env *env, uint16_t port, const char *user, const char *pw,
+                     char *cookie_out) {
+    (void)env;
+    char body[256], buf[512];
+    int bl = snprintf(body, sizeof body, "{\"username\":\"%s\",\"password\":\"%s\"}", user, pw);
+    int n = snprintf(buf, sizeof buf,
+                     "POST /api/auth/login HTTP/1.1\r\nHost: h\r\n"
+                     "Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
+                     bl, body);
+    net_response *r = net_request(port, buf, (size_t)n);
+    bool ok = r != NULL && r->status == 200;
+    const char *sc = ok ? net_header(r, "Set-Cookie") : NULL;
+    ok = false;
+    if (sc != NULL) {
+        const char *semi = strchr(sc, ';');
+        size_t len = semi ? (size_t)(semi - sc) : strlen(sc);
+        if (len < 128) {
+            memcpy(cookie_out, sc, len);
+            cookie_out[len] = '\0';
+            ok = true;
+        }
+    }
+    net_response_free(r);
+    return ok;
+}
+
 void af_close(af_env *env) {
     auth_close(env->a);
     storage_close(env->st);
+    content_free(env->c);
     if (env->base != NULL) fx_rm_tree(env->base);
     free(env->base);
     memset(env, 0, sizeof *env);

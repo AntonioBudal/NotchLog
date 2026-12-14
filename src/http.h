@@ -132,7 +132,8 @@ const char *http_error_code(int status);
  * Escreve em out a linha de status `HTTP/1.1 <status> <frase>` e os cabeçalhos
  * Content-Type (omitido se content_type for NULL), Content-Length, Connection: close,
  * X-Content-Type-Options: nosniff e Cache-Control: no-store, seguidos de `extra` (cabeçalhos
- * prontos, cada um terminado em CRLF, ou NULL) e da linha vazia.
+ * prontos, cada um terminado em CRLF, ou NULL) e da linha vazia. Se `extra` trouxer o próprio
+ * "Cache-Control:", o no-store padrão é omitido (ex.: no-cache das rotas de conteúdo).
  * Retorna o número de bytes escritos (sem NUL; out é terminado em NUL), ou 0 se não couber
  * em cap.
  */

@@ -12,7 +12,10 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 
+#include <stdint.h>
+
 #include "auth.h"
+#include "content.h"
 #include "storage.h"
 
 typedef struct {
@@ -20,6 +23,7 @@ typedef struct {
     char dir[128];/* base + "/d" (a pasta de dados) */
     storage *st;
     auth *a;
+    content *c;   /* só com af_open_with_content; liberado em af_close */
     _Atomic double now_ms; /* relógio falso, usado se fake_clock */
 } af_env;
 
@@ -31,6 +35,14 @@ int af_open(af_env *env, const auth_config *cfg);
 
 /* Fecha auth/storage (se abertos) e reabre o auth com cfg (o storage continua). 0 ou −1. */
 int af_reopen_auth(af_env *env, const auth_config *cfg);
+
+/* Como af_open e, além disso, carrega content_dir em env->c. 0 ou −1 (mensagem em stderr). */
+int af_open_with_content(af_env *env, const auth_config *cfg, const char *content_dir);
+
+/* Faz POST /api/auth/login em 127.0.0.1:port e copia "notchlog_session=<token>" para
+ * cookie_out (precisa de ≥ 128 bytes). true se 200 com cookie. Reentrante. */
+bool af_login_cookie(af_env *env, uint16_t port, const char *user, const char *pw,
+                     char *cookie_out);
 
 void af_close(af_env *env);
 

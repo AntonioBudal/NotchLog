@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "regras": [
+    {"se": [], "definir": {
+      "area_visivel.tarefas": false,
+      "area_visivel.projetos": false,
+      "area_visivel.habitos_criar": false,
+      "area_visivel.habitos_perder": false}},
+    {"se": [{"pergunta": "areas", "opcao": "tarefas"}],
+     "definir": {"area_visivel.tarefas": true}},
+    {"se": [{"pergunta": "areas", "opcao": "projetos"}],
+     "definir": {"area_visivel.projetos": true}},
+    {"se": [{"pergunta": "areas", "opcao": "habitos_criar"}],
+     "definir": {"area_visivel.habitos_criar": true}},
+    {"se": [{"pergunta": "areas", "opcao": "habitos_perder"}],
+     "definir": {"area_visivel.habitos_perder": true}},
+
+    {"se": [{"pergunta": "inicio", "opcao": "tarefas"}],
+     "definir": {"ordem_areas": ["tarefas", "projetos", "habitos_criar", "habitos_perder"]}},
+    {"se": [{"pergunta": "inicio", "opcao": "projetos"}],
+     "definir": {"ordem_areas": ["projetos", "tarefas", "habitos_criar", "habitos_perder"]}},
+    {"se": [{"pergunta": "inicio", "opcao": "habitos_criar"}],
+     "definir": {"ordem_areas": ["habitos_criar", "habitos_perder", "tarefas", "projetos"]}},
+    {"se": [{"pergunta": "inicio", "opcao": "habitos_perder"}],
+     "definir": {"ordem_areas": ["habitos_perder", "habitos_criar", "tarefas", "projetos"]}},
+
+    {"se": [{"pergunta": "habitos_visao", "opcao": "lista"}],
+     "definir": {"visualizacao.habitos_criar": "lista", "visualizacao.habitos_perder": "lista"}},
+    {"se": [{"pergunta": "habitos_visao", "opcao": "calendario"}],
+     "definir": {"visualizacao.habitos_criar": "calendario",
+                 "visualizacao.habitos_perder": "calendario"}},
+    {"se": [{"pergunta": "habitos_visao", "opcao": "linha_tempo"}],
+     "definir": {"visualizacao.habitos_criar": "linha_tempo",
+                 "visualizacao.habitos_perder": "linha_tempo"}},
+
+    {"se": [{"pergunta": "paleta", "opcao": "claro"}], "definir": {"tema.paleta": "claro"}},
+    {"se": [{"pergunta": "paleta", "opcao": "escuro"}], "definir": {"tema.paleta": "escuro"}},
+
+    {"se": [{"pergunta": "densidade", "opcao": "compacta"}],
+     "definir": {"tema.densidade": "compacta"}},
+    {"se": [{"pergunta": "densidade", "opcao": "espacada"}],
+     "definir": {"tema.densidade": "espacada"}}
+  ]
+}

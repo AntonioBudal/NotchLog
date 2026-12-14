@@ -1,0 +1,62 @@
+{
+  "v": 1,
+  "perguntas": [
+    {
+      "id": "areas",
+      "tipo": "multipla",
+      "obrigatoria": true,
+      "min": 1,
+      "max": 4,
+      "texto": "quiz.areas.pergunta",
+      "opcoes": [
+        {"id": "tarefas", "texto": "area.tarefas"},
+        {"id": "projetos", "texto": "area.projetos"},
+        {"id": "habitos_criar", "texto": "area.habitos_criar"},
+        {"id": "habitos_perder", "texto": "area.habitos_perder"}
+      ]
+    },
+    {
+      "id": "inicio",
+      "tipo": "unica",
+      "obrigatoria": true,
+      "texto": "quiz.inicio.pergunta",
+      "opcoes": [
+        {"id": "tarefas", "texto": "area.tarefas"},
+        {"id": "projetos", "texto": "area.projetos"},
+        {"id": "habitos_criar", "texto": "area.habitos_criar"},
+        {"id": "habitos_perder", "texto": "area.habitos_perder"}
+      ]
+    },
+    {
+      "id": "habitos_visao",
+      "tipo": "unica",
+      "obrigatoria": false,
+      "texto": "quiz.habitos_visao.pergunta",
+      "opcoes": [
+        {"id": "lista", "texto": "visualizacao.lista"},
+        {"id": "calendario", "texto": "visualizacao.calendario"},
+        {"id": "linha_tempo", "texto": "visualizacao.linha_tempo"}
+      ]
+    },
+    {
+      "id": "paleta",
+      "tipo": "unica",
+      "obrigatoria": true,
+      "texto": "quiz.paleta.pergunta",
+      "opcoes": [
+        {"id": "claro", "texto": "tema.claro"},
+        {"id": "escuro", "texto": "tema.escuro"}
+      ]
+    },
+    {
+      "id": "densidade",
+      "tipo": "unica",
+      "obrigatoria": false,
+      "texto": "quiz.densidade.pergunta",
+      "opcoes": [
+        {"id": "compacta", "texto": "densidade.compacta"},
+        {"id": "espacada", "texto": "densidade.espacada"}
+      ]
+    }
+  ]
+}
