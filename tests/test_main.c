@@ -1,0 +1,127 @@
+/*
+ * test_main.c — runner da suíte: executa as suites na ordem da lista explícita, imprime o
+ * nome e o tempo de cada uma, o resumo `N checks, M failed` e sai com 1 se houver falha.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "harness.h"
+
+unsigned long harness_checks = 0;
+unsigned long harness_failures = 0;
+
+#define TRUNC 200
+
+static void print_escaped(const char *s, size_t n) {
+    if (s == NULL) {
+        fputs("NULL", stderr);
+        return;
+    }
+    size_t shown = n > TRUNC ? TRUNC : n;
+    fputc('"', stderr);
+    for (size_t i = 0; i < shown; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '"' || c == '\\') fprintf(stderr, "\\%c", c);
+        else if (c >= 0x20 && c < 0x7f) fputc(c, stderr);
+        else fprintf(stderr, "\\x%02x", c);
+    }
+    fputc('"', stderr);
+    if (shown < n) fprintf(stderr, "...(+%zu bytes)", n - shown);
+}
+
+void harness_fail(const char *file, int line, const char *expr) {
+    harness_failures++;
+    fprintf(stderr, "%s:%d: FALHOU: %s\n", file, line, expr);
+}
+
+void harness_fail_int(const char *file, int line, const char *expr, long long a, long long b) {
+    harness_failures++;
+    fprintf(stderr, "%s:%d: FALHOU: %s (obtido %lld, esperado %lld)\n", file, line, expr, a, b);
+}
+
+void harness_fail_str(const char *file, int line, const char *expr, const char *a,
+                      const char *b) {
+    harness_failures++;
+    fprintf(stderr, "%s:%d: FALHOU: %s (obtido ", file, line, expr);
+    print_escaped(a, a ? strlen(a) : 0);
+    fputs(", esperado ", stderr);
+    print_escaped(b, b ? strlen(b) : 0);
+    fputs(")\n", stderr);
+}
+
+void harness_fail_mem(const char *file, int line, const char *expr, const void *a,
+                      const void *b, size_t n) {
+    harness_failures++;
+    fprintf(stderr, "%s:%d: FALHOU: %s (%zu bytes; obtido ", file, line, expr, n);
+    print_escaped(a, n);
+    fputs(", esperado ", stderr);
+    print_escaped(b, n);
+    fputs(")\n", stderr);
+}
+
+int harness_str_eq(const char *a, const char *b) {
+    if (a == NULL || b == NULL) return a == b;
+    return strcmp(a, b) == 0;
+}
+
+int harness_mem_eq(const void *a, const void *b, size_t n) {
+    if (n == 0) return 1;
+    if (a == NULL || b == NULL) return a == b;
+    return memcmp(a, b, n) == 0;
+}
+
+/* Lista explícita de suites (ordem de execução). */
+SUITE(http_basic);
+SUITE(http_mime);
+SUITE(http_path);
+SUITE(http_limits);
+SUITE(json_valid);
+SUITE(json_invalid);
+SUITE(json_write);
+SUITE(server_lifecycle);
+SUITE(health);
+SUITE(static);
+SUITE(traversal);
+SUITE(limits_server);
+SUITE(concurrency);
+
+static const struct {
+    const char *name;
+    void (*fn)(void);
+} suites[] = {
+    {"http_basic", suite_http_basic},
+    {"http_mime", suite_http_mime},
+    {"http_path", suite_http_path},
+    {"http_limits", suite_http_limits},
+    {"json_valid", suite_json_valid},
+    {"json_invalid", suite_json_invalid},
+    {"json_write", suite_json_write},
+    {"server_lifecycle", suite_server_lifecycle},
+    {"health", suite_health},
+    {"static", suite_static},
+    {"traversal", suite_traversal},
+    {"limits_server", suite_limits_server},
+    {"concurrency", suite_concurrency},
+};
+
+static double now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+int main(void) {
+    double t_all = now_ms();
+    for (size_t i = 0; i < sizeof suites / sizeof suites[0]; i++) {
+        unsigned long f0 = harness_failures, c0 = harness_checks;
+        double t0 = now_ms();
+        suites[i].fn();
+        printf("%-18s %6lu checks %4lu failed %9.1f ms\n", suites[i].name,
+               harness_checks - c0, harness_failures - f0, now_ms() - t0);
+        fflush(stdout);
+    }
+    printf("total: %.1f ms\n", now_ms() - t_all);
+    printf("%lu checks, %lu failed\n", harness_checks, harness_failures);
+    return harness_failures ? 1 : 0;
+}

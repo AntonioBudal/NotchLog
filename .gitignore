@@ -8,3 +8,12 @@ notchlog_tests
 data/
 data_dev/
 tmp/
+
+# Editores e sistema
+.vscode/
+.idea/
+*.swp
+*.tmp
+.DS_Store
+Thumbs.db
+*.log

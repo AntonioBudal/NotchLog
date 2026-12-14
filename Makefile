@@ -25,16 +25,21 @@ $(BUILD_DIR)/%.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 test:
+	@mkdir -p tmp
 	$(CC) $(CFLAGS) -g -O1 $(LIB_SRCS) $(VENDOR) $(TEST_SRCS) -o $(TEST_BIN) $(LDFLAGS)
 	./$(TEST_BIN)
 
 test-asan:
+	@mkdir -p tmp
 	$(CC) $(CFLAGS) -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer $(LIB_SRCS) $(VENDOR) $(TEST_SRCS) -o $(TEST_BIN) $(LDFLAGS)
 	./$(TEST_BIN)
 
 test-tsan:
+	@mkdir -p tmp
 	$(CC) $(CFLAGS) -g -O1 -fsanitize=thread -fno-omit-frame-pointer $(LIB_SRCS) $(VENDOR) $(TEST_SRCS) -o $(TEST_BIN) $(LDFLAGS)
-	./$(TEST_BIN)
+	# O TSan do gcc 13 aborta com "unexpected memory mapping" quando o kernel usa ASLR de
+	# alta entropia; setarch -R desliga o ASLR só para esta execução dos testes.
+	setarch $$(uname -m) -R ./$(TEST_BIN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(TARGET) $(TEST_BIN)
