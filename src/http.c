@@ -24,12 +24,19 @@ static const struct {
     const char *code;
 } status_table[] = {
     {200, "OK", "ok"},
+    {201, "Created", "created"},
+    {204, "No Content", "no_content"},
     {400, "Bad Request", "bad_request"},
+    {401, "Unauthorized", "unauthenticated"},
+    {403, "Forbidden", "forbidden"},
     {404, "Not Found", "not_found"},
     {405, "Method Not Allowed", "method_not_allowed"},
     {408, "Request Timeout", "request_timeout"},
+    {409, "Conflict", "conflict"},
     {413, "Content Too Large", "payload_too_large"},
     {414, "URI Too Long", "uri_too_long"},
+    {415, "Unsupported Media Type", "unsupported_media_type"},
+    {429, "Too Many Requests", "too_many_attempts"},
     {431, "Request Header Fields Too Large", "header_fields_too_large"},
     {500, "Internal Server Error", "internal_error"},
     {501, "Not Implemented", "not_implemented"},
@@ -296,6 +303,57 @@ const char *http_header_get(const http_request *req, const char *name, size_t *l
         }
     }
     return NULL;
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* Cookies e Content-Type                                                                */
+
+static bool is_ows(char c) { return c == ' ' || c == '\t'; }
+
+size_t http_cookie_get(const http_request *req, const char *name, char *out, size_t cap) {
+    size_t nlen = strlen(name), count = 0;
+    if (out != NULL && cap > 0) out[0] = '\0';
+    for (size_t k = 0; k < req->header_count; k++) {
+        const http_header *h = &req->headers[k];
+        if (!name_eq(h->name, h->name_len, "Cookie")) continue;
+        size_t i = 0;
+        while (i < h->value_len) {
+            size_t end = i;
+            while (end < h->value_len && h->value[end] != ';') end++;
+            size_t a = i, b = end;
+            while (a < b && is_ows(h->value[a])) a++;
+            while (b > a && is_ows(h->value[b - 1])) b--;
+            const char *eq = memchr(h->value + a, '=', b - a);
+            if (eq != NULL && (size_t)(eq - (h->value + a)) == nlen &&
+                memcmp(h->value + a, name, nlen) == 0) {
+                count++;
+                const char *v = eq + 1;
+                size_t vlen = (size_t)((h->value + b) - v);
+                if (out != NULL && cap > 0) {
+                    if (vlen < cap) {
+                        memcpy(out, v, vlen);
+                        out[vlen] = '\0';
+                    } else {
+                        out[0] = '\0';
+                    }
+                }
+            }
+            i = end + 1;
+        }
+    }
+    return count;
+}
+
+bool http_is_json_content_type(const http_request *req) {
+    size_t len;
+    const char *v = http_header_get(req, "Content-Type", &len);
+    if (v == NULL) return false;
+    size_t end = 0;
+    while (end < len && v[end] != ';') end++;
+    size_t a = 0, b = end;
+    while (a < b && is_ows(v[a])) a++;
+    while (b > a && is_ows(v[b - 1])) b--;
+    return name_eq(v + a, b - a, "application/json");
 }
 
 /* ------------------------------------------------------------------------------------ */

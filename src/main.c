@@ -1,10 +1,13 @@
 /*
- * main.c — linha de comando do Notchlog (contrato em specs/001-http-json-core/contracts/cli.md).
+ * main.c — linha de comando do Notchlog (contratos em specs/001-http-json-core/contracts/cli.md
+ * e specs/002-storage-auth/contracts/cli.md).
  *
- * notchlog [--bind ENDEREÇO] [--port PORTA] [--threads N] [--root DIR] [--quiet] [--help]
+ * notchlog [--bind ENDEREÇO] [--port PORTA] [--threads N] [--root DIR]
+ *          [--data-dir DIR] [--allow-signup] [--secure-cookie] [--quiet] [--help]
+ * notchlog user-add [--data-dir DIR] <username>        (ver cli.h)
  *
- * Códigos de saída: 0 (parada por SIGINT/SIGTERM ou --help), 1 (falha de inicialização),
- * 2 (argumento inválido).
+ * Códigos de saída: 0 (parada por SIGINT/SIGTERM ou --help), 1 (falha de inicialização:
+ * porta, pasta de dados em uso, users.json inválido…), 2 (argumento inválido).
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -12,18 +15,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
+#include "auth.h"
+#include "cli.h"
 #include "server.h"
+#include "storage.h"
 
 static void usage(FILE *f) {
-    fputs("uso: notchlog [--bind ENDEREÇO] [--port PORTA] [--threads N] [--root DIR] "
-          "[--quiet] [--help]\n"
+    fputs("uso: notchlog [--bind ENDEREÇO] [--port PORTA] [--threads N] [--root DIR]\n"
+          "                [--data-dir DIR] [--allow-signup] [--secure-cookie] [--quiet] "
+          "[--help]\n"
+          "       notchlog user-add [--data-dir DIR] <username>\n"
           "  --bind ENDEREÇO  endereço IPv4/IPv6 de escuta (padrão 127.0.0.1)\n"
           "  --port PORTA     porta 0–65535 (padrão 8080; 0 = efêmera)\n"
           "  --threads N      workers do pool, 4–8 (padrão 4)\n"
           "  --root DIR       base de web/ e third_party/vue/ (padrão .)\n"
+          "  --data-dir DIR   pasta de dados (padrão data; relativa ao diretório atual)\n"
+          "  --allow-signup   habilita o cadastro pela web (POST /api/auth/register)\n"
+          "  --secure-cookie  acrescenta Secure ao cookie de sessão (atrás de proxy HTTPS)\n"
           "  --quiet          não registra uma linha por requisição\n"
-          "  --help           mostra esta ajuda\n",
+          "  --help           mostra esta ajuda\n"
+          "  user-add         cria uma conta pelo terminal (senha sem eco ou pela entrada "
+          "padrão)\n",
           f);
 }
 
@@ -55,9 +69,16 @@ static char *join_path(const char *a, const char *b) {
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "user-add") == 0)
+        return cli_user_add(argc - 1, argv + 1, stdin, stdout, stderr,
+                            isatty(STDIN_FILENO) == 1, NULL);
+
     server_config cfg;
     server_config_default(&cfg);
+    auth_config acfg;
+    auth_config_default(&acfg);
     const char *root = ".";
+    const char *data_dir = "data";
     bool quiet = false;
 
     for (int i = 1; i < argc; i++) {
@@ -68,6 +89,15 @@ int main(int argc, char **argv) {
             return 0;
         } else if (strcmp(a, "--quiet") == 0) {
             quiet = true;
+        } else if (strcmp(a, "--allow-signup") == 0) {
+            acfg.allow_signup = true;
+        } else if (strcmp(a, "--secure-cookie") == 0) {
+            acfg.secure_cookie = true;
+        } else if (strcmp(a, "--data-dir") == 0) {
+            const char *val = ++i < argc ? argv[i] : NULL;
+            if (val == NULL || *val == '\0')
+                return bad_arg("diretório inválido para --data-dir", val);
+            data_dir = val;
         } else if (strcmp(a, "--bind") == 0) {
             const char *val = ++i < argc ? argv[i] : NULL;
             unsigned char tmp[16];
@@ -106,6 +136,31 @@ int main(int argc, char **argv) {
     cfg.vendor_root = vendor;
     cfg.log = quiet ? NULL : stderr;
 
+    /* Pasta de dados e contas antes do servidor (a trava recusa outro processo). */
+    storage *st = NULL;
+    long holder = 0;
+    char msg[512];
+    if (storage_open(data_dir, stderr, &st, &holder, msg, sizeof msg) != 0) {
+        fprintf(stderr, "notchlog: %s\n", msg);
+        free(web);
+        free(vendor);
+        return 1;
+    }
+    auth *au = NULL;
+    if (auth_open(&acfg, st, &au, msg, sizeof msg) != 0) {
+        if (errno == EINVAL)
+            fprintf(stderr, "notchlog: %s/users.json inválido: %s (arquivo não alterado)\n",
+                    data_dir, msg);
+        else
+            fprintf(stderr, "notchlog: %s\n", msg);
+        storage_close(st);
+        free(web);
+        free(vendor);
+        return 1;
+    }
+    cfg.auth = au;
+    cfg.storage = st;
+
     signal(SIGPIPE, SIG_IGN);
     sigset_t set;
     sigemptyset(&set);
@@ -117,19 +172,26 @@ int main(int argc, char **argv) {
     if (server_start(&cfg, &s) != 0) {
         /* Com log ligado, server_start já descreveu a etapa que falhou. */
         if (quiet) fprintf(stderr, "notchlog: falha ao iniciar: %s\n", strerror(errno));
+        auth_close(au);
+        storage_close(st);
         free(web);
         free(vendor);
         return 1;
     }
     bool v6 = strchr(cfg.bind_addr, ':') != NULL;
-    fprintf(stderr, "notchlog: escutando em http://%s%s%s:%u (%u threads)\n", v6 ? "[" : "",
-            cfg.bind_addr, v6 ? "]" : "", (unsigned)server_port(s), cfg.threads);
+    fprintf(stderr,
+            "notchlog: escutando em http://%s%s%s:%u (%u threads, dados em %s, cadastro web: "
+            "%s)\n",
+            v6 ? "[" : "", cfg.bind_addr, v6 ? "]" : "", (unsigned)server_port(s), cfg.threads,
+            data_dir, acfg.allow_signup ? "ligado" : "desligado");
 
     int sig = 0;
     while (sigwait(&set, &sig) != 0) {
     }
     fprintf(stderr, "notchlog: sinal %d recebido, encerrando\n", sig);
     server_stop(s);
+    auth_close(au);
+    storage_close(st);
     free(web);
     free(vendor);
     return 0;

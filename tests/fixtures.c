@@ -130,3 +130,149 @@ server *fixture_server_start(const fixture *f, unsigned threads, int read_timeou
     if (server_start(&cfg, &s) != 0) return NULL;
     return s;
 }
+
+/* ------------------------------------------------------------------------------------ */
+/* Pastas de dados temporárias                                                           */
+
+#include <dirent.h>
+#include <fcntl.h>
+
+char *fx_data_dir_new(void) {
+    char tmpl[] = "tmp/data-XXXXXX";
+    if (mkdtemp(tmpl) == NULL) return NULL;
+    return strdup(tmpl);
+}
+
+static int rm_rec(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
+    if (!S_ISDIR(st.st_mode)) return unlink(path);
+    DIR *d = opendir(path);
+    if (d == NULL) return -1;
+    int rc = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        size_t n = strlen(path) + strlen(e->d_name) + 2;
+        char *child = malloc(n);
+        if (child == NULL) {
+            rc = -1;
+            break;
+        }
+        snprintf(child, n, "%s/%s", path, e->d_name);
+        if (rm_rec(child) != 0) rc = -1;
+        free(child);
+    }
+    closedir(d);
+    if (rmdir(path) != 0) rc = -1;
+    return rc;
+}
+
+int fx_rm_tree(const char *path) {
+    if (path == NULL || strncmp(path, "tmp/", 4) != 0 || strstr(path, "..") != NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    return rm_rec(path);
+}
+
+char *fx_read_file(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) return NULL;
+    size_t cap = 4096, n = 0;
+    char *buf = malloc(cap + 1);
+    while (buf != NULL) {
+        size_t r = fread(buf + n, 1, cap - n, f);
+        n += r;
+        if (n < cap) break;
+        cap *= 2;
+        char *nb = realloc(buf, cap + 1);
+        if (nb == NULL) {
+            free(buf);
+            buf = NULL;
+            break;
+        }
+        buf = nb;
+    }
+    bool err = ferror(f) != 0;
+    fclose(f);
+    if (buf == NULL || err) {
+        free(buf);
+        return NULL;
+    }
+    buf[n] = '\0';
+    if (len) *len = n;
+    return buf;
+}
+
+int fx_write_file(const char *path, const void *bytes, size_t len) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    const char *p = bytes;
+    while (len > 0) {
+        ssize_t w = write(fd, p, len);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -1;
+        }
+        p += w;
+        len -= (size_t)w;
+    }
+    return close(fd);
+}
+
+static bool mem_contains(const char *hay, size_t hlen, const void *needle, size_t nlen) {
+    if (nlen == 0) return true;
+    for (size_t i = 0; i + nlen <= hlen; i++)
+        if (memcmp(hay + i, needle, nlen) == 0) return true;
+    return false;
+}
+
+bool fx_tree_contains(const char *path, const void *needle, size_t len) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return false;
+    if (S_ISREG(st.st_mode)) {
+        size_t n;
+        char *buf = fx_read_file(path, &n);
+        bool found = buf != NULL && mem_contains(buf, n, needle, len);
+        free(buf);
+        return found;
+    }
+    if (!S_ISDIR(st.st_mode)) return false;
+    DIR *d = opendir(path);
+    if (d == NULL) return false;
+    bool found = false;
+    struct dirent *e;
+    while (!found && (e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        size_t n = strlen(path) + strlen(e->d_name) + 2;
+        char *child = malloc(n);
+        if (child == NULL) break;
+        snprintf(child, n, "%s/%s", path, e->d_name);
+        found = fx_tree_contains(child, needle, len);
+        free(child);
+    }
+    closedir(d);
+    return found;
+}
+
+int fx_mode(const char *path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return (int)(st.st_mode & 07777);
+}
+
+bool fx_fs_has_modes(void) {
+    static int cached = -1;
+    if (cached >= 0) return cached == 1;
+    char path[] = "tmp/modeprobe-XXXXXX";
+    if (mkdtemp(path) == NULL) return false;
+    bool ok = chmod(path, 0700) == 0 && fx_mode(path) == 0700;
+    rmdir(path);
+    cached = ok ? 1 : 0;
+    if (!ok)
+        fprintf(stderr, "aviso: o sistema de arquivos de tmp/ não guarda permissões POSIX "
+                        "(ex.: /mnt/c sem metadata); verificações de modo puladas\n");
+    return ok;
+}

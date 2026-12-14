@@ -89,6 +89,24 @@ http_parse_result http_parse_head(const char *buf, size_t len, const http_limits
 const char *http_header_get(const http_request *req, const char *name, size_t *len);
 
 /*
+ * Procura o cookie `name` (terminado em NUL, comparação exata) em TODOS os cabeçalhos Cookie
+ * da requisição: cada cabeçalho é separado por ';', os pares são aparados de espaços/tabs e
+ * pares sem '=' são ignorados.
+ * Copia o valor da última ocorrência para out (terminado em NUL) se couber em cap; se não
+ * couber, out recebe "" (com cap > 0). out pode ser NULL com cap 0 para só contar.
+ * Retorna o número de ocorrências do nome (0, 1, 2…). Só o caso "1 ocorrência com valor que
+ * coube" é utilizável como sessão; o chamador decide o resto.
+ */
+size_t http_cookie_get(const http_request *req, const char *name, char *out, size_t cap);
+
+/*
+ * true se existe cabeçalho Content-Type e o seu tipo de mídia (a parte antes de ';',
+ * aparada de espaços/tabs, sem diferenciar maiúsculas) é exatamente application/json.
+ * Considera só o primeiro Content-Type.
+ */
+bool http_is_json_content_type(const http_request *req);
+
+/*
  * Converte o alvo bruto em caminho decodificado: descarta `?…` e `#…`, decodifica `%XX` e
  * grava em out (terminado em NUL).
  * Retorna 0 em sucesso ou 400 quando: o alvo é vazio ou não começa com '/'; há `%` malformado;

@@ -76,6 +76,7 @@ SUITE(http_basic);
 SUITE(http_mime);
 SUITE(http_path);
 SUITE(http_limits);
+SUITE(http_cookie);
 SUITE(json_valid);
 SUITE(json_invalid);
 SUITE(json_write);
@@ -85,6 +86,20 @@ SUITE(static);
 SUITE(traversal);
 SUITE(limits_server);
 SUITE(concurrency);
+SUITE(storage_core);
+SUITE(auth_password);
+SUITE(auth_index);
+SUITE(cli_user_add);
+SUITE(auth_sessions);
+SUITE(auth_throttle);
+SUITE(auth_api_session);
+SUITE(storage_atomic);
+SUITE(storage_log);
+SUITE(auth_api_isolation);
+SUITE(auth_api_register);
+SUITE(auth_api_secrets);
+SUITE(auth_concurrency);
+SUITE(storage_concurrency);
 
 static const struct {
     const char *name;
@@ -94,6 +109,7 @@ static const struct {
     {"http_mime", suite_http_mime},
     {"http_path", suite_http_path},
     {"http_limits", suite_http_limits},
+    {"http_cookie", suite_http_cookie},
     {"json_valid", suite_json_valid},
     {"json_invalid", suite_json_invalid},
     {"json_write", suite_json_write},
@@ -103,6 +119,20 @@ static const struct {
     {"traversal", suite_traversal},
     {"limits_server", suite_limits_server},
     {"concurrency", suite_concurrency},
+    {"storage_core", suite_storage_core},
+    {"auth_password", suite_auth_password},
+    {"auth_index", suite_auth_index},
+    {"cli_user_add", suite_cli_user_add},
+    {"auth_sessions", suite_auth_sessions},
+    {"auth_throttle", suite_auth_throttle},
+    {"auth_api_session", suite_auth_api_session},
+    {"storage_atomic", suite_storage_atomic},
+    {"storage_log", suite_storage_log},
+    {"auth_api_isolation", suite_auth_api_isolation},
+    {"auth_api_register", suite_auth_api_register},
+    {"auth_api_secrets", suite_auth_api_secrets},
+    {"auth_concurrency", suite_auth_concurrency},
+    {"storage_concurrency", suite_storage_concurrency},
 };
 
 static double now_ms(void) {

@@ -11,10 +11,14 @@
  * fixture_destroy remove exatamente esses itens (sem nftw).
  *
  * Posse: o struct é do chamador; nada é alocado no heap. Uso só pela thread principal.
+ *
+ * As funções fx_* (pasta de dados temporária, leitura/escrita de arquivos, busca de bytes)
+ * documentam a posse individualmente e são reentrantes.
  */
 #ifndef NOTCHLOG_TESTS_FIXTURES_H
 #define NOTCHLOG_TESTS_FIXTURES_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -52,5 +56,41 @@ unsigned char fixture_grande_byte(size_t i);
 /* Sobe um servidor na porta efêmera servindo a fixture, com log NULL. NULL em falha. */
 server *fixture_server_start(const fixture *f, unsigned threads, int read_timeout_ms,
                              int deadline_ms);
+
+/* ------------------------------------------------------------------------------------ */
+/* Pastas de dados temporárias (002-storage-auth)                                       */
+
+/* Cria tmp/data-XXXXXX via mkdtemp e devolve o caminho (posse do chamador: free), ou NULL.
+ * A pasta criada já existe; para testar a criação pelo storage, use um subcaminho dela. */
+char *fx_data_dir_new(void);
+
+/* Remove recursivamente path (sem seguir symlinks). Recusa (−1) qualquer caminho que não
+ * comece com "tmp/". 0 em sucesso ou se path não existe. */
+int fx_rm_tree(const char *path);
+
+/* Lê o arquivo inteiro. Devolve buffer com NUL extra (posse do chamador: free) e o tamanho
+ * em *len (se len != NULL), ou NULL se ausente/ilegível. */
+char *fx_read_file(const char *path, size_t *len);
+
+/* Cria/substitui path com bytes[0..len) (modo 0600). 0 ou −1. */
+int fx_write_file(const char *path, const void *bytes, size_t len);
+
+/* true se algum arquivo regular da árvore em path contém needle[0..len). */
+bool fx_tree_contains(const char *path, const void *needle, size_t len);
+
+/* Bits de permissão (st_mode & 07777) de path, ou −1 se não existe. */
+int fx_mode(const char *path);
+
+/* true se o sistema de arquivos de tmp/ guarda permissões POSIX. Em /mnt/c do WSL sem a opção
+ * metadata tudo aparece como 0777; nesse caso imprime um aviso (uma vez) e as verificações de
+ * modo devem ser puladas. */
+bool fx_fs_has_modes(void);
+
+/* Verifica o modo só onde o sistema de arquivos guarda permissões. */
+#define CHECK_MODE(path, mode)                                                            \
+    do {                                                                                  \
+        if (fx_fs_has_modes()) CHECK_INT_EQ(fx_mode(path), (mode));                       \
+        else CHECK(fx_mode(path) != -1);                                                  \
+    } while (0)
 
 #endif

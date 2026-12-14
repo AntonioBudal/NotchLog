@@ -22,6 +22,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "json.h"
+#include "monocypher.h"
+
 #define QUEUE_CAP 64
 #define MAX_THREADS 8
 #define MIN_THREADS 4
@@ -308,7 +311,280 @@ static void serve_static(conn *c, const char *method, const char *path) {
     close(ffd);
 }
 
-static void route(conn *c, const http_request *req) {
+/* ------------------------------------------------------------------------------------ */
+/* API: erros, sessão e rotas                                                            */
+
+/* Erro com código específico (ex.: "invalid_credentials"). */
+static void send_error_code(conn *c, int status, const char *code, const char *extra) {
+    char body[128];
+    int n = snprintf(body, sizeof body, "{\"error\":\"%s\",\"v\":1}", code);
+    send_response(c, status, "application/json", body, (size_t)n, extra);
+}
+
+/* Responde 200/201 com {"id","username","v":1}. */
+static void send_user(conn *c, int status, const auth_user *u, const char *extra) {
+    json_value *o = json_new_object();
+    json_value *id = json_new_string(u->id, strlen(u->id));
+    json_value *name = json_new_string(u->username, strlen(u->username));
+    json_value *v = json_new_number(1);
+    char *text = NULL;
+    size_t len = 0;
+    if (o != NULL && id != NULL && name != NULL && v != NULL &&
+        json_object_set(o, "id", 2, id) == 0) {
+        id = NULL;
+        if (json_object_set(o, "username", 8, name) == 0) {
+            name = NULL;
+            if (json_object_set(o, "v", 1, v) == 0) {
+                v = NULL;
+                text = json_serialize(o, &len);
+            }
+        }
+    }
+    json_free(id);
+    json_free(name);
+    json_free(v);
+    json_free(o);
+    if (text == NULL) {
+        send_error(c, 500, NULL);
+        return;
+    }
+    send_response(c, status, "application/json", text, len, extra);
+    free(text);
+}
+
+/*
+ * Middleware de sessão: o usuário vem só do cookie notchlog_session (exatamente uma
+ * ocorrência, 64 hex). Sem sessão válida responde 401 unauthenticated e devolve false.
+ */
+static bool require_session(conn *c, const http_request *req, auth_user *out) {
+    char token[AUTH_TOKEN_HEX_LEN + 1];
+    bool ok = c->s->cfg.auth != NULL &&
+              http_cookie_get(req, AUTH_COOKIE_NAME, token, sizeof token) == 1 &&
+              strlen(token) == AUTH_TOKEN_HEX_LEN && auth_session_get(c->s->cfg.auth, token, out);
+    crypto_wipe(token, sizeof token);
+    if (!ok) send_error_code(c, 401, "unauthenticated", NULL);
+    return ok;
+}
+
+/* Corpo {"username": string, "password": string}. Devolve a árvore (json_free) ou NULL. */
+static json_value *parse_credentials(const char *body, size_t blen, const char **user,
+                                     size_t *ulen, const char **pw, size_t *plen) {
+    json_value *v = json_parse(body ? body : "", blen, NULL, NULL);
+    if (v == NULL) return NULL;
+    const json_value *u = json_object_get(v, "username"), *p = json_object_get(v, "password");
+    if (json_type_of(v) != JSON_OBJECT || u == NULL || p == NULL ||
+        json_type_of(u) != JSON_STRING || json_type_of(p) != JSON_STRING) {
+        json_free(v);
+        return NULL;
+    }
+    *user = json_string(u, ulen);
+    *pw = json_string(p, plen);
+    return v;
+}
+
+/* Apaga a senha guardada na árvore antes de liberá-la. */
+static void free_credentials(json_value *v, const char *pw, size_t plen) {
+    if (pw != NULL) crypto_wipe((void *)pw, plen);
+    json_free(v);
+}
+
+typedef struct {
+    const http_request *req;
+    const char *body;
+    size_t body_len;
+    const auth_user *user; /* só em rotas autenticadas */
+} api_ctx;
+
+static void api_health(conn *c, const api_ctx *x) {
+    (void)x;
+    send_response(c, 200, "application/json", HEALTH_BODY, sizeof HEALTH_BODY - 1, NULL);
+}
+
+static void api_register(conn *c, const api_ctx *x) {
+    const char *user = NULL, *pw = NULL;
+    size_t ulen = 0, plen = 0;
+    json_value *v = parse_credentials(x->body, x->body_len, &user, &ulen, &pw, &plen);
+    if (v == NULL) {
+        send_error_code(c, 400, "invalid_body", NULL);
+        return;
+    }
+    auth_user u;
+    auth_result r =
+        auth_create_user(c->s->cfg.auth, user, ulen, (const uint8_t *)pw, plen, false, &u);
+    free_credentials(v, pw, plen);
+    switch (r) {
+    case AUTH_OK: send_user(c, 201, &u, NULL); break;
+    case AUTH_ERR_SIGNUP_DISABLED: send_error_code(c, 403, "signup_disabled", NULL); break;
+    case AUTH_ERR_INVALID_USERNAME: send_error_code(c, 400, "invalid_username", NULL); break;
+    case AUTH_ERR_INVALID_PASSWORD: send_error_code(c, 400, "invalid_password", NULL); break;
+    case AUTH_ERR_USERNAME_TAKEN: send_error_code(c, 409, "username_taken", NULL); break;
+    default: send_error(c, 500, NULL); break;
+    }
+}
+
+static void api_login(conn *c, const api_ctx *x) {
+    const char *user = NULL, *pw = NULL;
+    size_t ulen = 0, plen = 0;
+    json_value *v = parse_credentials(x->body, x->body_len, &user, &ulen, &pw, &plen);
+    if (v == NULL) {
+        send_error_code(c, 400, "invalid_body", NULL);
+        return;
+    }
+    auth_user u;
+    char token[AUTH_TOKEN_HEX_LEN + 1];
+    unsigned retry = 0;
+    auth *a = c->s->cfg.auth;
+    auth_result r = auth_login(a, user, ulen, (const uint8_t *)pw, plen, &u, token, &retry);
+    free_credentials(v, pw, plen);
+    if (r == AUTH_OK) {
+        char cookie[256];
+        if (auth_format_set_cookie(a, token, cookie, sizeof cookie) == 0) {
+            auth_logout(a, token);
+            send_error(c, 500, NULL);
+        } else {
+            send_user(c, 200, &u, cookie);
+        }
+        crypto_wipe(cookie, sizeof cookie);
+        crypto_wipe(token, sizeof token);
+    } else if (r == AUTH_ERR_THROTTLED) {
+        char extra[48];
+        snprintf(extra, sizeof extra, "Retry-After: %u\r\n", retry < 1 ? 1u : retry);
+        send_error_code(c, 429, "too_many_attempts", extra);
+    } else if (r == AUTH_ERR_INVALID_CREDENTIALS) {
+        send_error_code(c, 401, "invalid_credentials", NULL);
+    } else {
+        send_error(c, 500, NULL);
+    }
+}
+
+static void api_logout(conn *c, const api_ctx *x) {
+    auth *a = c->s->cfg.auth;
+    char token[AUTH_TOKEN_HEX_LEN + 1];
+    if (http_cookie_get(x->req, AUTH_COOKIE_NAME, token, sizeof token) == 1)
+        auth_logout(a, token); /* token mal formado é ignorado */
+    crypto_wipe(token, sizeof token);
+    char cookie[160];
+    if (auth_format_clear_cookie(a, cookie, sizeof cookie) == 0) {
+        send_error(c, 500, NULL);
+        return;
+    }
+    send_response(c, 204, NULL, NULL, 0, cookie);
+}
+
+static void api_me(conn *c, const api_ctx *x) { send_user(c, 200, x->user, NULL); }
+
+#ifdef NOTCHLOG_TEST_HOOKS
+/* Rota de teste da US4: grava {"v":1,"by":<id>} em users/<id da sessão>/probe.json. O ID vem
+ * só de x->user (sessão); corpo, query e cabeçalhos são ignorados de propósito. */
+static void api_test_whoami_write(conn *c, const api_ctx *x) {
+    storage *st = c->s->cfg.storage;
+    const char *id = x->user->id;
+    json_value *doc = json_new_object();
+    json_value *v = json_new_number(1), *by = json_new_string(id, strlen(id));
+    int rc = -1;
+    if (doc != NULL && v != NULL && by != NULL && json_object_set(doc, "v", 1, v) == 0) {
+        v = NULL;
+        if (json_object_set(doc, "by", 2, by) == 0) {
+            by = NULL;
+            if (storage_user_lock(st, id) == 0) {
+                rc = storage_doc_write(st, id, "probe.json", doc);
+                storage_user_unlock(st, id);
+            }
+        }
+    }
+    json_free(v);
+    json_free(by);
+    json_free(doc);
+    if (rc != 0) {
+        send_error(c, 500, NULL);
+        return;
+    }
+    send_user(c, 200, x->user, NULL);
+}
+
+static void api_test_mutable(conn *c, const api_ctx *x) { send_user(c, 200, x->user, NULL); }
+#endif
+
+typedef enum { NEEDS_NOTHING, NEEDS_AUTH, NEEDS_AUTH_AND_STORAGE } route_needs;
+
+typedef struct {
+    const char *path;
+    const char *method;
+    route_needs needs;   /* contexto que precisa estar configurado; senão a rota não existe */
+    bool session;        /* exige sessão (401 antes de ler o corpo) */
+    bool signup_gate;    /* 403 signup_disabled logo após o 415 */
+    void (*fn)(conn *c, const api_ctx *x);
+} api_route;
+
+static const api_route api_routes[] = {
+    {"/api/health", "GET", NEEDS_NOTHING, false, false, api_health},
+    {"/api/auth/register", "POST", NEEDS_AUTH, false, true, api_register},
+    {"/api/auth/login", "POST", NEEDS_AUTH, false, false, api_login},
+    {"/api/auth/logout", "POST", NEEDS_AUTH, false, false, api_logout},
+    {"/api/auth/me", "GET", NEEDS_AUTH, true, false, api_me},
+#ifdef NOTCHLOG_TEST_HOOKS
+    {"/api/_test/whoami-write", "POST", NEEDS_AUTH_AND_STORAGE, true, false,
+     api_test_whoami_write},
+    {"/api/_test/mutable", "PUT", NEEDS_AUTH_AND_STORAGE, true, false, api_test_mutable},
+    {"/api/_test/mutable", "PATCH", NEEDS_AUTH_AND_STORAGE, true, false, api_test_mutable},
+    {"/api/_test/mutable", "DELETE", NEEDS_AUTH_AND_STORAGE, true, false, api_test_mutable},
+#endif
+};
+
+static bool route_available(const server *s, const api_route *r) {
+    switch (r->needs) {
+    case NEEDS_AUTH: return s->cfg.auth != NULL;
+    case NEEDS_AUTH_AND_STORAGE: return s->cfg.auth != NULL && s->cfg.storage != NULL;
+    default: return true;
+    }
+}
+
+static bool is_mutating(const char *m) {
+    return strcmp(m, "POST") == 0 || strcmp(m, "PUT") == 0 || strcmp(m, "PATCH") == 0 ||
+           strcmp(m, "DELETE") == 0;
+}
+
+/* Ordem de contracts/http-auth.md: 404 → 405 → 415 → (403 do cadastro) → 401 → handler. */
+static void route_api(conn *c, const http_request *req, const char *path, const char *body,
+                      size_t blen) {
+    const api_route *match = NULL;
+    char allow[96] = "Allow: ";
+    bool path_found = false;
+    for (size_t i = 0; i < sizeof api_routes / sizeof api_routes[0]; i++) {
+        const api_route *r = &api_routes[i];
+        if (strcmp(r->path, path) != 0 || !route_available(c->s, r)) continue;
+        if (path_found) strcat(allow, ", ");
+        strcat(allow, r->method);
+        path_found = true;
+        if (strcmp(r->method, req->method) == 0) match = r;
+    }
+    if (!path_found) {
+        send_error(c, 404, NULL);
+        return;
+    }
+    if (match == NULL) {
+        strcat(allow, "\r\n");
+        send_error(c, 405, allow);
+        return;
+    }
+    if (is_mutating(req->method) && !http_is_json_content_type(req)) {
+        send_error_code(c, 415, "unsupported_media_type", NULL);
+        return;
+    }
+    if (match->signup_gate && !auth_get_config(c->s->cfg.auth)->allow_signup) {
+        send_error_code(c, 403, "signup_disabled", NULL);
+        return;
+    }
+    auth_user user;
+    api_ctx x = {.req = req, .body = body, .body_len = blen, .user = NULL};
+    if (match->session) {
+        if (!require_session(c, req, &user)) return;
+        x.user = &user;
+    }
+    match->fn(c, &x);
+}
+
+static void route(conn *c, const http_request *req, const char *body, size_t blen) {
     char *path = malloc(req->target_len + 1);
     if (path == NULL) {
         send_error(c, 500, NULL);
@@ -317,14 +593,7 @@ static void route(conn *c, const http_request *req) {
     if (http_decode_path(req->target, req->target_len, path, req->target_len + 1) != 0) {
         send_error(c, 400, NULL);
     } else if (strncmp(path, "/api/", 5) == 0) {
-        if (strcmp(path, "/api/health") != 0) {
-            send_error(c, 404, NULL);
-        } else if (strcmp(req->method, "GET") != 0) {
-            send_error(c, 405, "Allow: GET\r\n");
-        } else {
-            send_response(c, 200, "application/json", HEALTH_BODY, sizeof HEALTH_BODY - 1,
-                          NULL);
-        }
+        route_api(c, req, path, body, blen);
     } else {
         serve_static(c, req->method, path);
     }
@@ -392,7 +661,7 @@ static void handle_connection(server *s, int fd) {
         }
     }
 
-    route(&c, req);
+    route(&c, req, body, req->has_content_length ? req->content_length : 0);
 
 done:
     if (c.status != 0 && !c.aborted) linger_drain(fd, s->cfg.read_timeout_ms);
@@ -400,6 +669,9 @@ done:
         log_request(&c, req->method, req->target, req->target_len);
     else
         log_request(&c, NULL, NULL, 0);
+    /* O corpo e a cabeça podem conter senhas: apagar antes de liberar. */
+    if (body != NULL) crypto_wipe(body, req->content_length);
+    if (buf != NULL) crypto_wipe(buf, len);
     free(body);
     free(req);
     free(buf);
@@ -494,6 +766,8 @@ void server_config_default(server_config *cfg) {
     cfg->request_deadline_ms = 10000;
     http_limits_default(&cfg->limits);
     cfg->log = stderr;
+    cfg->auth = NULL;
+    cfg->storage = NULL;
 }
 
 uint16_t server_port(const server *s) { return s->port; }

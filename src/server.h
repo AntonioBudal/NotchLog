@@ -5,12 +5,19 @@
  * 4–8 workers atende cada conexão inteira com I/O bloqueante: lê a cabeça (e o corpo, se
  * houver) com prazo, roteia, responde e fecha (`Connection: close`).
  *
- * Rotas: GET /api/health; outros /api/... → 404; /vendor/<arquivo> → vendor_root;
- * qualquer outro caminho → web_root (`/` → index.html). Estáticos só por GET/HEAD e sempre
- * confinados às raízes (realpath + verificação de prefixo). Erros têm corpo
- * {"error":"<código>","v":1}.
+ * Rotas /api/ (tabela de rotas em server.c; contrato em specs/002-storage-auth/contracts/
+ * http-auth.md): GET /api/health; com cfg.auth != NULL, POST /api/auth/{register,login,
+ * logout} e GET /api/auth/me. Ordem de verificação: rota inexistente → 404; método não
+ * permitido → 405 com Allow; POST/PUT/PATCH/DELETE sem Content-Type application/json → 415;
+ * rota autenticada sem sessão válida → 401; corpo inválido → 400. O usuário de rotas
+ * autenticadas vem SÓ do cookie de sessão, nunca do corpo, da query ou de cabeçalhos.
+ * /vendor/<arquivo> → vendor_root; qualquer outro caminho → web_root (`/` → index.html).
+ * Estáticos só por GET/HEAD e sempre confinados às raízes (realpath + verificação de
+ * prefixo). Erros têm corpo {"error":"<código>","v":1}. Senhas, tokens e corpos nunca vão
+ * para o log (uma linha por requisição: data, método, alvo, status, bytes, tempo).
  *
- * Threads: o único estado compartilhado é a fila de conexões, protegida internamente.
+ * Threads: o estado compartilhado do servidor é a fila de conexões, protegida internamente;
+ * auth e storage têm os próprios locks (ver auth.h e storage.h).
  * server_start e server_stop devem ser chamadas pela mesma thread de controle.
  */
 #ifndef NOTCHLOG_SERVER_H
@@ -19,7 +26,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "auth.h"
 #include "http.h"
+#include "storage.h"
 
 typedef struct {
     const char *bind_addr;   /* IPv4 ou IPv6 literal (inet_pton); padrão "127.0.0.1" */
@@ -33,6 +42,11 @@ typedef struct {
     http_limits limits;      /* limites do parser; padrão http_limits_default */
     FILE *log;               /* uma linha por requisição; NULL = sem log; padrão stderr.
                                 server_start também escreve ali a etapa que falhou. */
+    auth *auth;              /* contas e sessões; NULL (padrão) = sem rotas /api/auth/... (404).
+                                Não é copiado: deve viver até server_stop. */
+    storage *storage;        /* dados dos usuários; NULL (padrão) permitido. Usado pelas rotas
+                                que gravam em users/<id>/ (rotas de teste da 002 e features de
+                                domínio). Não é copiado: deve viver até server_stop. */
 } server_config;
 
 typedef struct server server; /* opaco */
@@ -43,7 +57,8 @@ void server_config_default(server_config *cfg);
 /*
  * Valida a config, resolve as raízes com realpath, cria o socket (SO_REUSEADDR, backlog 128)
  * e sobe a aceitadora e as workers. As strings de cfg são copiadas; cfg pode ser descartada
- * depois. O FILE *log NÃO é copiado: precisa continuar válido até server_stop.
+ * depois. FILE *log, auth e storage NÃO são copiados: precisam continuar válidos até
+ * server_stop.
  * Retorna 0 e coloca em *out um servidor de posse do chamador (liberar com server_stop), ou
  * −1 com errno descrevendo a causa (EINVAL para config inválida) e nada alocado.
  */
