@@ -12,7 +12,13 @@
  *   com cfg.content (públicas, Cache-Control: no-cache): GET /api/content,
  *     /api/content/themes, /api/content/strings, /api/content/presets;
  *   com cfg.content + cfg.auth + cfg.storage (sessão): GET /api/quiz, POST /api/quiz/preview,
- *     POST /api/quiz/submit, GET e PUT /api/config.
+ *     POST /api/quiz/submit, GET e PUT /api/config;
+ *   com cfg.auth + cfg.habits (sessão; specs/004-habits-measures/contracts/http-habits.md):
+ *     GET/POST /api/habits, GET/PUT /api/habits/:id, POST /api/habits/:id/archive,
+ *     GET/POST /api/habits/:id/entries, GET /api/habits/:id/calendar e /series,
+ *     PUT/DELETE /api/entries/:id (DELETE → 204 sem corpo) e GET /api/today.
+ * `:id` casa um segmento inteiro do caminho; fora de 16 hex minúsculos → 404 habit_not_found ou
+ * entry_not_found, depois da sessão e antes do corpo e da query.
  * Rotas cujo contexto não está configurado não existem (404). Ordem de verificação: rota inexistente → 404; método não
  * permitido → 405 com Allow; POST/PUT/PATCH/DELETE sem Content-Type application/json → 415;
  * rota autenticada sem sessão válida → 401; corpo inválido → 400. O usuário de rotas
@@ -25,7 +31,8 @@
  * Threads: o estado compartilhado do servidor é a fila de conexões, protegida internamente;
  * auth e storage têm os próprios locks (ver auth.h e storage.h). O conteúdo é imutável e lido
  * sem lock. As rotas de quiz/config pegam só storage_user_lock(id da sessão) — folha da ordem
- * de locks — e validam o corpo antes de pegá-lo.
+ * de locks — e validam o corpo antes de pegá-lo. As rotas de hábitos não pegam lock algum:
+ * habits.c toma storage_user_lock por operação, e a resposta é serializada e enviada sem lock.
  * server_start e server_stop devem ser chamadas pela mesma thread de controle.
  */
 #ifndef NOTCHLOG_SERVER_H
@@ -36,6 +43,7 @@
 
 #include "auth.h"
 #include "content.h"
+#include "habits.h"
 #include "http.h"
 #include "storage.h"
 
@@ -59,6 +67,9 @@ typedef struct {
     const content *content;  /* conteúdo carregado no boot; NULL (padrão) = sem rotas
                                 /api/content*, /api/quiz* e /api/config (404). Não é copiado:
                                 deve viver até server_stop. */
+    habits *habits;          /* hábitos e registros; NULL (padrão) = sem rotas /api/habits*,
+                                /api/entries/:id e /api/today (404). Exige cfg.auth. Não é copiado:
+                                deve viver até server_stop. */
 } server_config;
 
 typedef struct server server; /* opaco */
@@ -69,8 +80,8 @@ void server_config_default(server_config *cfg);
 /*
  * Valida a config, resolve as raízes com realpath, cria o socket (SO_REUSEADDR, backlog 128)
  * e sobe a aceitadora e as workers. As strings de cfg são copiadas; cfg pode ser descartada
- * depois. FILE *log, auth, storage e content NÃO são copiados: precisam continuar válidos até
- * server_stop.
+ * depois. FILE *log, auth, storage, content e habits NÃO são copiados: precisam
+ * continuar válidos até server_stop.
  * Retorna 0 e coloca em *out um servidor de posse do chamador (liberar com server_stop), ou
  * −1 com errno descrevendo a causa (EINVAL para config inválida) e nada alocado.
  */

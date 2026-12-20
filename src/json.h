@@ -118,9 +118,20 @@ int json_array_append(json_value *arr, json_value *item);
  * de val continua com o chamador. */
 int json_object_set(json_value *obj, const char *key, size_t key_len, json_value *val);
 
+/* Montagem encadeada: acrescentam val ao objeto ou array apontado e SEMPRE consomem val. Se val ou
+ * o destino for NULL, ou se a inserção falhar, tudo é liberado e o destino passa a NULL. Assim uma sequência
+ * de chamadas só precisa de uma verificação de NULL no fim. key é terminada em NUL. */
+void json_object_put(json_value **obj, const char *key, json_value *val);
+void json_array_put(json_value **arr, json_value *val);
+
+/* Cópia profunda, independente de v (strings com '\0' interno inclusive). Posse do chamador;
+ * NULL se v for NULL ou faltar memória. */
+json_value *json_clone(const json_value *v);
+
 /* Serializa em JSON compacto. Retorna buffer terminado em NUL (posse do chamador: free) e o
  * tamanho em *out_len (se não for NULL), ou NULL se houver NaN/Inf, profundidade > 32 ou falta de
- * memória. */
+ * memória. Inteiros até 2^53 saem sem expoente; os demais números, com a menor precisão (15, 16
+ * ou 17 dígitos) que relê exatamente o mesmo valor: 0.1 sai como 0.1. */
 char *json_serialize(const json_value *v, size_t *out_len);
 
 /* Nome estático do código (ex.: "JSON_ERR_DEPTH"); código desconhecido → "JSON_ERR_?". */

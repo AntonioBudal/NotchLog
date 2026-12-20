@@ -109,6 +109,9 @@ data/                  0700
 ├── users.json         0600  índice de contas (senhas só como hash Argon2i em formato PHC)
 └── users/             0700
     └── <id>/          0700  pasta isolada de cada usuário
+        ├── config.json        configuração (003)
+        ├── habitos.json       hábitos (004)
+        └── registros.log      registros de hábitos, JSONL (004)
 ```
 
 Tudo é texto UTF-8 legível com `"v":1`. Documentos JSON são gravados de forma atômica
@@ -185,6 +188,64 @@ fonte ou visualização removida do conteúdo cai no padrão na leitura, com avi
 Contrato completo em
 [specs/003-content-quiz-config/contracts/http-content-quiz-config.md](specs/003-content-quiz-config/contracts/http-content-quiz-config.md).
 
+## Hábitos e registros
+
+Cada hábito tem nome, direção (`criar` ou `perder`), tipo de medida, parâmetros do tipo,
+frequência (só em `criar`), meta opcional, `projeto_id` opcional e `arquivado`. Cada
+registro guarda a data a que se refere (até amanhã, UTC), o momento em que foi feito, o valor
+e uma nota opcional. O usuário vem sempre da sessão.
+
+| Tipo | Parâmetros | Valor | Dia | Semana/mês |
+|---|---|---|---|---|
+| `feito` | — | `true` | `true` | `criar`: dias distintos; `perder`: registros |
+| `quantidade` | `unidade` | número > 0, até 6 casas | soma | soma |
+| `duracao` | — | minutos, 1–1440 | soma | soma |
+| `escala` | `min`, `max` (padrão 1–5) | inteiro no intervalo | média | média |
+| `estruturado` | `campos` (`numero`/`texto`) | sessão com itens | lista de sessões | sessões, ou `field` + `op` (`sum`/`max`) + `item` |
+
+Depois do primeiro registro (mesmo excluído), direção, tipo e os parâmetros que mudam o
+sentido dos dados ficam travados (`409 habit_locked` com `campo`); no `estruturado` ainda se
+pode acrescentar, ocultar e reordenar campos. Nenhuma resposta traz sequência, recorde ou
+juízo de valor.
+
+| Rota | Efeito |
+|---|---|
+| `GET`/`POST /api/habits` | Lista (com arquivados, em ordem de criação) / cria |
+| `GET`/`PUT /api/habits/:id` | Lê / substitui a definição inteira (`arquivado` obrigatório) |
+| `POST /api/habits/:id/archive` | Arquiva (idempotente; corpo ignorado) |
+| `GET`/`POST /api/habits/:id/entries` | Registros (`?from=&to=`) / novo registro |
+| `PUT`/`DELETE /api/entries/:id` | Edita data, valor e nota / exclui (`204`, exige `Content-Type: application/json`) |
+| `GET /api/habits/:id/calendar?from=&to=[&ref=]` | Valor de cada dia com registro (até 366 dias); em `perder`, dias desde a última ocorrência |
+| `GET /api/habits/:id/series?bucket=week\|month&from=&to=[&field=&op=&item=]` | Um ponto por semana ISO ou mês (até 3660 dias) |
+| `GET /api/today?date=AAAA-MM-DD` | O dia em `esperados`, `livres` e `perder`, com contagem do período e acumulado da meta |
+
+Erros 400 de validação trazem `campo`. Contrato completo em
+[specs/004-habits-measures/contracts/http-habits.md](specs/004-habits-measures/contracts/http-habits.md).
+
+Arquivos por usuário (formatos em
+[specs/004-habits-measures/contracts/files.md](specs/004-habits-measures/contracts/files.md)):
+
+- `habitos.json`: documento atômico com os hábitos em ordem de criação; até 1024 hábitos e
+  1 MiB.
+- `registros.log`: JSONL só de acréscimo, um evento `add`, `edit` ou `del` por linha, com
+  `fsync` antes de responder. O estado em memória é a releitura desse log.
+
+Um arquivo danificado gera `500 habits_unreadable` ou `entries_unreadable`, com aviso no log
+do servidor (arquivo, linha e motivo), e nunca é reescrito. A única exceção é uma última linha
+cortada por queda, ignorada na leitura e descartada antes do próximo acréscimo.
+
+### Acrescentar um tipo de medida
+
+1. Crie `src/measure_<nome>.c` com um `const measure_type measure_<nome>` que implemente as
+   seis entradas de `src/measures.h`: `validate_params`, `validate_value`,
+   `params_locked_change`, `aggregate_day` e `aggregate_bucket` (use `measure_no_query` se o
+   tipo não aceita `field`/`op`/`item`), mais o nome.
+2. Declare-o com `extern` em `src/measures.h` e acrescente-o à tabela de `src/measures.c`.
+3. Cubra validação e agregação em `tests/test_measures.c`.
+
+`habits.c` não tem `if` por tipo: o novo tipo passa a valer em todas as rotas. O Makefile
+pega o arquivo novo sozinho.
+
 ## Testar
 
 ```sh
@@ -204,6 +265,10 @@ só com o lock do usuário) e rotas `/api/_test/*` usadas nos testes de isolamen
 `metadata`) as permissões POSIX não são guardadas; a suíte detecta isso, avisa e pula só as
 verificações de modo.
 
+Para iterar, `NOTCHLOG_SUITES=a,b` roda só as suites com esses nomes (ex.:
+`NOTCHLOG_SUITES=habits_crud,habits_api_crud wsl make test-asan`); os gates usam sempre a
+suíte inteira.
+
 O alvo `test-tsan` roda o binário com `setarch -R` (ASLR desligado só nessa execução), porque o
 TSan do gcc 13 aborta com `unexpected memory mapping` em kernels com ASLR de alta entropia.
 
@@ -219,13 +284,17 @@ TSan do gcc 13 aborta com `unexpected memory mapping` em kernels com ASLR de alt
 | `src/content.h`, `src/content.c` | Leitura e validação de `content/` no boot (tokens, referências, regras compiladas) e respostas públicas pré-serializadas; imutável depois do boot |
 | `src/config.h`, `src/config.c` | Configuração do usuário: catálogo de visualizações, padrão, JSON ↔ struct (estrito no PUT, tolerante na leitura), gravação atômica |
 | `src/quiz.h`, `src/quiz.c` | Motor do quiz (puro): respostas normalizadas, regras em ordem, campos tocados, sobrescritas |
+| `src/calendar_math.h`, `src/calendar_math.c` | Datas civis sem fuso (dias desde 1970), semana ISO, mês, momento UTC |
+| `src/measures.h`, `src/measures.c`, `src/measure_*.c` | Interface dos tipos de medida, utilitários numéricos e de texto, e um arquivo por tipo |
+| `src/habits.h`, `src/habits.c` | Hábitos e registros: validação, estado em memória por usuário, `habitos.json`, `registros.log`, travamento, calendário, série e Hoje |
 | `src/cli.h`, `src/cli.c` | Subcomando `user-add` |
 | `src/main.c` | Linha de comando e sinais |
 | `tests/harness.h`, `tests/test_main.c` | Mini-harness (`CHECK*`) e runner com a lista de suites |
 | `tests/net_util.*`, `tests/fixtures.*` | Cliente TCP de teste, árvore temporária de arquivos e pastas de dados em `tmp/` |
 | `tests/auth_fixture.*` | storage + auth (+ conteúdo) temporários com Argon2i barato e relógio falso |
 | `tests/content_fixture.*` | `content/` mínimo e válido em `tmp/`, com troca de arquivos para variantes inválidas |
-| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, conteúdo, quiz, configuração, concorrência |
+| `tests/habits_fixture.*` | storage + auth + habits em `tmp/` com relógio falso, atalhos em JSON, comparação memória × disco e servidor com duas contas |
+| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, conteúdo, quiz, configuração, datas, tipos de medida, hábitos (domínio, API, releitura, visões, concorrência), concorrência |
 | `content/` | Conteúdo editável: textos, temas, presets, quiz e regras |
 | `web/` | Interface (por enquanto, uma página placeholder) |
 | `third_party/` | Monocypher e Vue vendorizados (somente leitura) |
@@ -237,5 +306,6 @@ os valores de retorno.
 
 Os roteiros manuais (curl, navegador, opções inválidas, contas) estão em
 [specs/001-http-json-core/quickstart.md](specs/001-http-json-core/quickstart.md),
-[specs/002-storage-auth/quickstart.md](specs/002-storage-auth/quickstart.md) e
-[specs/003-content-quiz-config/quickstart.md](specs/003-content-quiz-config/quickstart.md).
+[specs/002-storage-auth/quickstart.md](specs/002-storage-auth/quickstart.md) ,
+[specs/003-content-quiz-config/quickstart.md](specs/003-content-quiz-config/quickstart.md) e
+[specs/004-habits-measures/quickstart.md](specs/004-habits-measures/quickstart.md).

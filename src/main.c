@@ -11,8 +11,8 @@
  * conteúdo inválido, porta, pasta de dados em uso, users.json inválido…), 2 (argumento
  * inválido).
  *
- * Ordem de inicialização: content_load → storage_open → auth_open → server_start (o conteúdo
- * é lido antes de tocar na pasta de dados); encerramento na ordem inversa.
+ * Ordem de inicialização: content_load → storage_open → auth_open → habits_open → server_start
+ * (o conteúdo é lido antes de tocar na pasta de dados); encerramento na ordem inversa.
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -24,6 +24,7 @@
 
 #include "auth.h"
 #include "cli.h"
+#include "habits.h"
 #include "content.h"
 #include "server.h"
 #include "storage.h"
@@ -188,8 +189,19 @@ int main(int argc, char **argv) {
         free(vendor);
         return 1;
     }
+    habits *hb = NULL;
+    if (habits_open(st, NULL, NULL, &hb) != 0) {
+        fprintf(stderr, "notchlog: falha ao iniciar hábitos: %s\n", strerror(errno));
+        auth_close(au);
+        storage_close(st);
+        content_free(ct);
+        free(web);
+        free(vendor);
+        return 1;
+    }
     cfg.auth = au;
     cfg.storage = st;
+    cfg.habits = hb;
 
     signal(SIGPIPE, SIG_IGN);
     sigset_t set;
@@ -202,6 +214,7 @@ int main(int argc, char **argv) {
     if (server_start(&cfg, &s) != 0) {
         /* Com log ligado, server_start já descreveu a etapa que falhou. */
         if (quiet) fprintf(stderr, "notchlog: falha ao iniciar: %s\n", strerror(errno));
+        habits_close(hb);
         auth_close(au);
         storage_close(st);
         content_free(ct);
@@ -221,6 +234,7 @@ int main(int argc, char **argv) {
     }
     fprintf(stderr, "notchlog: sinal %d recebido, encerrando\n", sig);
     server_stop(s);
+    habits_close(hb);
     auth_close(au);
     storage_close(st);
     content_free(ct);

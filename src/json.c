@@ -257,6 +257,60 @@ int json_object_set(json_value *obj, const char *key, size_t key_len, json_value
     return 0;
 }
 
+void json_object_put(json_value **obj, const char *key, json_value *val) {
+    if (*obj != NULL && val != NULL && json_object_set(*obj, key, strlen(key), val) == 0) return;
+    json_free(val);
+    json_free(*obj);
+    *obj = NULL;
+}
+
+void json_array_put(json_value **arr, json_value *val) {
+    if (*arr != NULL && val != NULL && json_array_append(*arr, val) == 0) return;
+    json_free(val);
+    json_free(*arr);
+    *arr = NULL;
+}
+
+json_value *json_clone(const json_value *v) {
+    if (v == NULL) return NULL;
+    json_value *c;
+    switch (v->type) {
+    case JSON_STRING: {
+        char *s = malloc(v->u.str.len + 1);
+        if (s == NULL) return NULL;
+        memcpy(s, v->u.str.s, v->u.str.len + 1); /* inclui o NUL extra */
+        c = string_take(s, v->u.str.len);
+        if (c == NULL) free(s);
+        return c;
+    }
+    case JSON_ARRAY:
+        c = new_value(JSON_ARRAY);
+        for (size_t i = 0; c != NULL && i < v->u.arr.len; i++)
+            json_array_put(&c, json_clone(v->u.arr.items[i]));
+        return c;
+    case JSON_OBJECT:
+        c = new_value(JSON_OBJECT);
+        for (size_t i = 0; c != NULL && i < v->u.obj.len; i++) {
+            const json_member *m = &v->u.obj.items[i];
+            /* As chaves da origem já são únicas e válidas: copia sem checar de novo. */
+            char *k = malloc(m->key_len + 1);
+            json_value *val = json_clone(m->val);
+            if (k != NULL) memcpy(k, m->key, m->key_len + 1);
+            if (k == NULL || val == NULL || obj_push(c, k, m->key_len, val, 0) != 0) {
+                free(k);
+                json_free(val);
+                json_free(c);
+                return NULL;
+            }
+        }
+        return c;
+    default: /* nulo, booleano e número não têm memória própria */
+        c = new_value(v->type);
+        if (c != NULL) c->u = v->u;
+        return c;
+    }
+}
+
 /* ------------------------------------------------------------------------------------ */
 /* Leitor                                                                                */
 
@@ -806,10 +860,15 @@ static bool put_number(sbuf *sb, double d) {
     if (!isfinite(d)) return false;
     char tmp[40];
     double a = d < 0 ? -d : d;
-    if (a <= 9007199254740992.0 && d == (double)(long long)d)
+    if (a <= 9007199254740992.0 && d == (double)(long long)d) {
         snprintf(tmp, sizeof tmp, "%.0f", d);
-    else
-        snprintf(tmp, sizeof tmp, "%.17g", d);
+    } else {
+        /* A menor precisão que relê o mesmo número; 17 dígitos sempre bastam. */
+        for (int prec = 15; prec <= 17; prec++) {
+            snprintf(tmp, sizeof tmp, "%.*g", prec, d);
+            if (prec == 17 || strtod(tmp, NULL) == d) break;
+        }
+    }
     return sb_put(sb, tmp, strlen(tmp));
 }
 

@@ -742,45 +742,163 @@ static int log_target(storage *st, const char *user_id, const char *name, char *
     return 0;
 }
 
-/* Se o arquivo não termina em '\n', corta o fragmento final (resto de uma queda). */
-static int repair_tail(const storage *st, int fd, const char *path) {
-    struct stat sb;
-    if (fstat(fd, &sb) != 0) return -1;
-    off_t size = sb.st_size;
-    if (size == 0) return 0;
-    char last;
-    if (pread(fd, &last, 1, size - 1) != 1) return -1;
-    if (last == '\n') return 0;
+typedef enum {
+    LINE_OK,     /* JSON válido com "v":1 */
+    LINE_BROKEN, /* não é JSON: resto de queda se for a última linha */
+    LINE_DAMAGE, /* íntegra, mas esta versão não a entende (outra versão, longa, profunda) */
+    LINE_NOMEM
+} line_kind;
 
-    char buf[4096];
-    off_t end = size, keep = 0;
-    while (end > 0) {
-        off_t start = end > (off_t)sizeof buf ? end - (off_t)sizeof buf : 0;
-        size_t n = (size_t)(end - start);
-        ssize_t r = pread(fd, buf, n, start);
+/* Classifica uma linha completa (sem o '\n'). Com LINE_OK e out != NULL, *out recebe a árvore
+ * (posse do chamador). */
+static line_kind classify_line(const char *line, size_t len, json_value **out) {
+    if (out != NULL) *out = NULL;
+    if (len > STORAGE_LOG_LINE_MAX) return LINE_DAMAGE;
+    json_error je;
+    json_value *v = json_parse(line, len, NULL, &je);
+    if (v == NULL) {
+        if (je.code == JSON_ERR_NOMEM) return LINE_NOMEM;
+        return je.code == JSON_ERR_DEPTH ? LINE_DAMAGE : LINE_BROKEN;
+    }
+    if (!has_v1(v)) {
+        json_free(v);
+        return LINE_DAMAGE;
+    }
+    if (out != NULL) *out = v;
+    else json_free(v);
+    return LINE_OK;
+}
+
+static int pread_all(int fd, char *buf, size_t n, off_t off) {
+    while (n > 0) {
+        ssize_t r = pread(fd, buf, n, off);
         if (r < 0) {
             if (errno == EINTR) continue;
             return -1;
         }
-        if ((size_t)r != n) {
+        if (r == 0) {
             errno = EIO;
             return -1;
         }
-        bool found = false;
+        buf += r;
+        off += r;
+        n -= (size_t)r;
+    }
+    return 0;
+}
+
+/* *start = posição logo após o último '\n' antes de end (0 se não houver). 0 / −1. */
+static int line_start(int fd, off_t end, off_t *start) {
+    char buf[4096];
+    *start = 0;
+    while (end > 0) {
+        off_t from = end > (off_t)sizeof buf ? end - (off_t)sizeof buf : 0;
+        size_t n = (size_t)(end - from);
+        if (pread_all(fd, buf, n, from) != 0) return -1;
         for (size_t i = n; i-- > 0;) {
             if (buf[i] == '\n') {
-                keep = start + (off_t)i + 1;
-                found = true;
-                break;
+                *start = from + (off_t)i + 1;
+                return 0;
             }
         }
-        if (found) break;
-        end = start;
+        end = from;
+    }
+    return 0;
+}
+
+/* Classifica a linha completa que termina no '\n' em end − 1; *start recebe o seu início.
+ * 0 / −1 com errno. */
+static int classify_at(int fd, off_t end, off_t *start, line_kind *kind) {
+    if (line_start(fd, end - 1, start) != 0) return -1;
+    size_t len = (size_t)(end - 1 - *start);
+    if (len > STORAGE_LOG_LINE_MAX) {
+        *kind = LINE_DAMAGE;
+        return 0;
+    }
+    char *line = malloc(len + 1);
+    if (line == NULL) return -1;
+    int rc = pread_all(fd, line, len, *start);
+    if (rc == 0) {
+        *kind = classify_line(line, len, NULL);
+        if (*kind == LINE_NOMEM) {
+            errno = ENOMEM;
+            rc = -1;
+        }
+    }
+    int saved = errno;
+    free(line);
+    errno = saved;
+    return rc;
+}
+
+/*
+ * Confere o fim do arquivo antes de anexar e corta o resto de uma queda: um fragmento sem '\n' ou
+ * uma última linha completa que não é JSON. A linha anterior ao corte precisa ser válida; senão,
+ * ou se a última linha for dano, −1/EBADMSG sem tocar no arquivo. *size = tamanho final.
+ */
+static int repair_tail(const storage *st, int fd, const char *path, off_t *size) {
+    struct stat sb;
+    if (fstat(fd, &sb) != 0) return -1;
+    *size = sb.st_size;
+    if (sb.st_size == 0) return 0;
+
+    off_t keep, start;
+    line_kind kind;
+    if (line_start(fd, sb.st_size, &keep) != 0) return -1;
+    if (keep == sb.st_size) { /* termina em '\n' */
+        if (classify_at(fd, keep, &start, &kind) != 0) return -1;
+        if (kind == LINE_OK) return 0;
+        if (kind == LINE_DAMAGE) {
+            errno = EBADMSG;
+            return -1;
+        }
+        keep = start;
+    }
+    if (keep > 0) {
+        if (classify_at(fd, keep, &start, &kind) != 0) return -1;
+        if (kind != LINE_OK) {
+            errno = EBADMSG;
+            return -1;
+        }
     }
     if (ftruncate(fd, keep) != 0) return -1;
+    *size = keep;
     warn(st, "%s: última linha incompleta removida antes de anexar (%lld bytes)", path,
-         (long long)(size - keep));
+         (long long)(sb.st_size - keep));
     return fsync(fd);
+}
+
+#ifdef NOTCHLOG_TEST_HOOKS
+static storage_stage append_fail_stage = STORAGE_STAGE_NONE;
+static int append_fail_err = 0;
+
+void storage_test_fail_append(storage_stage stage, int err) {
+    append_fail_stage = stage;
+    append_fail_err = err;
+}
+
+/* true (e errno) se a etapa do append deve falhar agora; consome o gatilho. */
+static bool append_hook(storage_stage stage) {
+    if (append_fail_stage == STORAGE_STAGE_NONE || append_fail_stage != stage) return false;
+    append_fail_stage = STORAGE_STAGE_NONE;
+    errno = append_fail_err;
+    return true;
+}
+#else
+#define append_hook(stage) false
+#endif
+
+/* Grava a linha e faz fsync. 0 / −1 com errno; em falha a linha pode ter ficado pela metade. */
+static int append_line(int fd, const char *line, size_t len) {
+#ifdef NOTCHLOG_TEST_HOOKS
+    if (append_fail_stage == STORAGE_STAGE_WRITE) (void)!write(fd, line, len / 2);
+#endif
+    if (append_hook(STORAGE_STAGE_WRITE) || write_all(fd, line, len) != 0) return -1;
+    if (append_hook(STORAGE_STAGE_FSYNC)) return -1;
+    int f;
+    do f = fsync(fd);
+    while (f != 0 && errno == EINTR);
+    return f;
 }
 
 int storage_log_append(storage *st, const char *user_id, const char *name,
@@ -824,15 +942,17 @@ int storage_log_append(storage *st, const char *user_id, const char *name,
         saved = errno;
         goto out_fd;
     }
-    if (repair_tail(st, fd, path) != 0 || write_all(fd, line, len + 1) != 0) {
+    off_t size;
+    if (repair_tail(st, fd, path, &size) != 0) {
         saved = errno;
         goto out_fd;
     }
-    int f;
-    do f = fsync(fd);
-    while (f != 0 && errno == EINTR);
-    if (f != 0) {
+    if (append_line(fd, line, len + 1) != 0) {
         saved = errno;
+        /* O evento foi recusado: não pode reaparecer na próxima leitura. */
+        if (ftruncate(fd, size) != 0 || fsync(fd) != 0)
+            warn(st, "%s: não foi possível desfazer um evento não gravado: %s", path,
+                 strerror(errno));
         goto out_fd;
     }
     rc = 0;
@@ -851,11 +971,12 @@ typedef struct {
     storage_log_cb cb;
     void *ctx;
     size_t line_no;
-    size_t pending_bad; /* linha completa inválida ainda sem saber se é a última; 0 = nenhuma */
+    size_t pending_bad; /* linha completa inválida ainda sem saber se é a última (0 = nenhuma),
+                           ou a linha danificada quando a leitura falha com EBADMSG */
 } log_reader;
 
 /* Processa uma linha completa. Retorna 0 para seguir, ≠ 0 para parar com esse valor
- * (−1 com errno = EBADMSG para dano no meio). */
+ * (−1 com errno = EBADMSG para dano, ou ENOMEM). */
 static int log_line(log_reader *lr, const char *line, size_t len, bool too_long) {
     lr->line_no++;
     if (lr->pending_bad != 0) {
@@ -863,11 +984,16 @@ static int log_line(log_reader *lr, const char *line, size_t len, bool too_long)
         return -1;
     }
     json_value *v = NULL;
-    if (!too_long && len <= STORAGE_LOG_LINE_MAX) v = json_parse(line, len, NULL, NULL);
-    if (v == NULL || !has_v1(v)) {
-        json_free(v);
+    line_kind kind = too_long ? LINE_DAMAGE : classify_line(line, len, &v);
+    if (kind == LINE_NOMEM) {
+        errno = ENOMEM;
+        return -1;
+    }
+    if (kind != LINE_OK) {
         lr->pending_bad = lr->line_no;
-        return 0;
+        if (kind == LINE_BROKEN) return 0; /* só é dano se não for a última */
+        errno = EBADMSG;
+        return -1;
     }
     int rc = lr->cb ? lr->cb(lr->ctx, v, lr->line_no) : 0;
     json_free(v);

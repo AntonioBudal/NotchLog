@@ -1,8 +1,12 @@
 /*
  * test_main.c — runner da suíte: executa as suites na ordem da lista explícita, imprime o
  * nome e o tempo de cada uma, o resumo `N checks, M failed` e sai com 1 se houver falha.
+ *
+ * NOTCHLOG_SUITES=a,b (opcional) roda só as suites com esses nomes, para iterar durante o
+ * desenvolvimento; os alvos do Makefile sempre rodam todas.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -114,6 +118,26 @@ SUITE(config_load_fallback);
 SUITE(config_api_rw);
 SUITE(content_api);
 SUITE(config_concurrency);
+SUITE(http_query);
+SUITE(calendar_math);
+SUITE(measures_validate);
+SUITE(measures_aggregate);
+SUITE(habits_crud);
+SUITE(habits_api_crud);
+SUITE(habits_entries);
+SUITE(habits_replay);
+SUITE(habits_api_entries);
+SUITE(habits_locked);
+SUITE(habits_api_locked);
+SUITE(habits_today);
+SUITE(habits_calendar);
+SUITE(habits_series);
+SUITE(habits_api_today);
+SUITE(habits_api_calendar);
+SUITE(habits_api_series);
+SUITE(habits_concurrency);
+SUITE(habits_random);
+SUITE(habits_api_isolation);
 
 static const struct {
     const char *name;
@@ -161,6 +185,26 @@ static const struct {
     {"config_api_rw", suite_config_api_rw},
     {"content_api", suite_content_api},
     {"config_concurrency", suite_config_concurrency},
+    {"http_query", suite_http_query},
+    {"calendar_math", suite_calendar_math},
+    {"measures_validate", suite_measures_validate},
+    {"measures_aggregate", suite_measures_aggregate},
+    {"habits_crud", suite_habits_crud},
+    {"habits_api_crud", suite_habits_api_crud},
+    {"habits_entries", suite_habits_entries},
+    {"habits_replay", suite_habits_replay},
+    {"habits_api_entries", suite_habits_api_entries},
+    {"habits_locked", suite_habits_locked},
+    {"habits_api_locked", suite_habits_api_locked},
+    {"habits_today", suite_habits_today},
+    {"habits_calendar", suite_habits_calendar},
+    {"habits_series", suite_habits_series},
+    {"habits_api_today", suite_habits_api_today},
+    {"habits_api_calendar", suite_habits_api_calendar},
+    {"habits_api_series", suite_habits_api_series},
+    {"habits_concurrency", suite_habits_concurrency},
+    {"habits_random", suite_habits_random},
+    {"habits_api_isolation", suite_habits_api_isolation},
 };
 
 static double now_ms(void) {
@@ -169,9 +213,24 @@ static double now_ms(void) {
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
 
+/* true se name está na lista separada por vírgulas (lista NULL ou vazia = todas). */
+static int selected(const char *list, const char *name) {
+    if (list == NULL || *list == '\0') return 1;
+    size_t n = strlen(name);
+    for (const char *p = list; *p;) {
+        const char *e = strchr(p, ',');
+        size_t l = e ? (size_t)(e - p) : strlen(p);
+        if (l == n && strncmp(p, name, n) == 0) return 1;
+        p += l + (e != NULL);
+    }
+    return 0;
+}
+
 int main(void) {
     double t_all = now_ms();
+    const char *only = getenv("NOTCHLOG_SUITES");
     for (size_t i = 0; i < sizeof suites / sizeof suites[0]; i++) {
+        if (!selected(only, suites[i].name)) continue;
         unsigned long f0 = harness_failures, c0 = harness_checks;
         double t0 = now_ms();
         suites[i].fn();

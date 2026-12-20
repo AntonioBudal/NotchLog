@@ -444,6 +444,7 @@ typedef struct {
     const char *body;
     size_t body_len;
     const auth_user *user; /* só em rotas autenticadas */
+    const char *id;        /* segmento casado por `:id` ("" se longo demais); NULL sem `:id` */
 } api_ctx;
 
 static void api_health(conn *c, const api_ctx *x) {
@@ -775,12 +776,229 @@ static void api_config_put(conn *c, const api_ctx *x) {
     send_json(c, 200, doc);
 }
 
+/* ------------------------------------------------------------------------------------ */
+/* Hábitos e registros (contracts/http-habits.md). Nenhum lock é tomado aqui: habits.c toma
+ * storage_user_lock por operação, e a resposta (independente do estado) é enviada sem lock. */
+
+/* Erro de hábitos: código e status de habits.h; campo vazio ou NULL → sem detalhe. */
+static void send_habits_error(conn *c, habits_result r, const char *campo) {
+    const char *code = habits_result_code(r);
+    int status = habits_result_status(r);
+    if (campo != NULL && campo[0] != '\0') send_error_detail(c, status, code, "campo", campo);
+    else send_error_code(c, status, code, NULL);
+}
+
+/* Envia out com ok_status se r == HABITS_OK; senão o erro (out é liberado em qualquer caso). */
+static void habits_reply(conn *c, habits_result r, json_value *out, const habits_error *e,
+                         int ok_status) {
+    if (r == HABITS_OK) {
+        send_json(c, ok_status, out);
+        return;
+    }
+    json_free(out);
+    send_habits_error(c, r, e != NULL ? e->campo : NULL);
+}
+
+/* `:id` com formato de ID? Senão responde 404 com nf e devolve false. */
+static bool habits_id_ok(conn *c, const api_ctx *x, habits_result nf) {
+    if (x->id != NULL && storage_valid_id(x->id)) return true;
+    send_habits_error(c, nf, NULL);
+    return false;
+}
+
+/* Corpo JSON da requisição; NULL → já respondeu 400 invalid_body. */
+static json_value *habits_body(conn *c, const api_ctx *x) {
+    json_value *v = json_parse(x->body ? x->body : "", x->body_len, NULL, NULL);
+    if (v == NULL) send_habits_error(c, HABITS_ERR_INVALID_BODY, NULL);
+    return v;
+}
+
+/* Parâmetro de query. Devolve 1 (presente, em out), 0 (ausente) ou −1 (já respondeu
+ * invalid_query: repetido, malformado ou longo demais). */
+static int query_param(conn *c, const api_ctx *x, const char *name, char *out, size_t cap) {
+    int n = http_query_get(x->req->target, x->req->target_len, name, out, cap);
+    if (n == 0) return 0;
+    if (n == 1) return 1;
+    send_habits_error(c, HABITS_ERR_INVALID_QUERY, name);
+    return -1;
+}
+
+/* Data na query. required: ausente → invalid_range. Devolve 1 (em *out), 0 (ausente e
+ * opcional) ou −1 (erro já respondido: invalid_query, invalid_range ou invalid_date). */
+static int query_date(conn *c, const api_ctx *x, const char *name, bool required,
+                      cal_day *out) {
+    char buf[32];
+    int n = query_param(c, x, name, buf, sizeof buf);
+    if (n < 0) return -1;
+    if (n == 0) {
+        if (!required) return 0;
+        send_habits_error(c, HABITS_ERR_INVALID_RANGE, name);
+        return -1;
+    }
+    if (!cal_parse(buf, strlen(buf), out)) {
+        send_habits_error(c, HABITS_ERR_INVALID_DATE, name);
+        return -1;
+    }
+    return 1;
+}
+
+static void api_habits_list(conn *c, const api_ctx *x) {
+    json_value *out = NULL;
+    habits_result r = habits_list(c->s->cfg.habits, x->user->id, &out);
+    habits_reply(c, r, out, NULL, 200);
+}
+
+static void api_habits_create(conn *c, const api_ctx *x) {
+    json_value *body = habits_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    habits_error e = {{0}};
+    habits_result r = habits_create(c->s->cfg.habits, x->user->id, body, &out, &e);
+    json_free(body);
+    habits_reply(c, r, out, &e, 201);
+}
+
+static void api_habit_get(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
+    json_value *out = NULL;
+    habits_result r = habits_get(c->s->cfg.habits, x->user->id, x->id, &out);
+    habits_reply(c, r, out, NULL, 200);
+}
+
+static void api_habit_put(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
+    json_value *body = habits_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    habits_error e = {{0}};
+    habits_result r = habits_update(c->s->cfg.habits, x->user->id, x->id, body, &out, &e);
+    json_free(body);
+    habits_reply(c, r, out, &e, 200);
+}
+
+static void api_habit_archive(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
+    json_value *out = NULL; /* corpo ignorado */
+    habits_result r = habits_archive(c->s->cfg.habits, x->user->id, x->id, &out);
+    habits_reply(c, r, out, NULL, 200);
+}
+
+static void api_entries_list(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
+    cal_day from = 0, to = 0;
+    int hf = query_date(c, x, "from", false, &from);
+    if (hf < 0) return;
+    int ht = query_date(c, x, "to", false, &to);
+    if (ht < 0) return;
+    json_value *out = NULL;
+    habits_result r = habits_entries(c->s->cfg.habits, x->user->id, x->id, hf ? &from : NULL,
+                                     ht ? &to : NULL, &out);
+    habits_reply(c, r, out, NULL, 200);
+}
+
+static void api_entry_add(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
+    json_value *body = habits_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    habits_error e = {{0}};
+    habits_result r = habits_entry_add(c->s->cfg.habits, x->user->id, x->id, body, &out, &e);
+    json_free(body);
+    habits_reply(c, r, out, &e, 201);
+}
+
+static void api_entry_put(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_ENTRY_NOT_FOUND)) return;
+    json_value *body = habits_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    habits_error e = {{0}};
+    habits_result r = habits_entry_update(c->s->cfg.habits, x->user->id, x->id, body, &out, &e);
+    json_free(body);
+    habits_reply(c, r, out, &e, 200);
+}
+
+static void api_entry_delete(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_ENTRY_NOT_FOUND)) return;
+    habits_result r = habits_entry_delete(c->s->cfg.habits, x->user->id, x->id);
+    if (r == HABITS_OK) send_response(c, 204, NULL, NULL, 0, NULL);
+    else send_habits_error(c, r, NULL);
+}
+
+static void api_habit_calendar(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
+    cal_day from, to, ref;
+    if (query_date(c, x, "from", true, &from) < 0) return;
+    if (query_date(c, x, "to", true, &to) < 0) return;
+    int hr = query_date(c, x, "ref", false, &ref);
+    if (hr < 0) return;
+    if (hr == 0) ref = to;
+    json_value *out = NULL;
+    habits_result r = habits_calendar(c->s->cfg.habits, x->user->id, x->id, from, to, ref, &out);
+    habits_reply(c, r, out, NULL, 200);
+}
+
+static void api_habit_series(conn *c, const api_ctx *x) {
+    if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
+    cal_day from, to;
+    if (query_date(c, x, "from", true, &from) < 0) return;
+    if (query_date(c, x, "to", true, &to) < 0) return;
+    char bucket[16], op[16], field[512], item[512];
+    int hb = query_param(c, x, "bucket", bucket, sizeof bucket);
+    if (hb < 0) return;
+    cal_period p;
+    if (hb == 1 && strcmp(bucket, "week") == 0) {
+        p = CAL_WEEK;
+    } else if (hb == 1 && strcmp(bucket, "month") == 0) {
+        p = CAL_MONTH;
+    } else {
+        send_habits_error(c, HABITS_ERR_INVALID_QUERY, "bucket");
+        return;
+    }
+    int hf = query_param(c, x, "field", field, sizeof field);
+    if (hf < 0) return;
+    int ho = query_param(c, x, "op", op, sizeof op);
+    if (ho < 0) return;
+    int hi = query_param(c, x, "item", item, sizeof item);
+    if (hi < 0) return;
+    measure_query q = {0};
+    if (ho == 1) {
+        if (strcmp(op, "sum") == 0) {
+            q.op = MEASURE_OP_SUM;
+        } else if (strcmp(op, "max") == 0) {
+            q.op = MEASURE_OP_MAX;
+        } else {
+            send_habits_error(c, HABITS_ERR_INVALID_QUERY, "op");
+            return;
+        }
+    }
+    if (hf == 0 && (ho == 1 || hi == 1)) {
+        send_habits_error(c, HABITS_ERR_INVALID_QUERY, ho == 1 ? "op" : "item");
+        return;
+    }
+    if (hf == 1) q.field = field;
+    if (hi == 1) q.item = item;
+    json_value *out = NULL;
+    habits_result r =
+        habits_series(c->s->cfg.habits, x->user->id, x->id, p, from, to, &q, &out);
+    habits_reply(c, r, out, NULL, 200);
+}
+
+static void api_today(conn *c, const api_ctx *x) {
+    cal_day date;
+    if (query_date(c, x, "date", true, &date) < 0) return;
+    json_value *out = NULL;
+    habits_result r = habits_today(c->s->cfg.habits, x->user->id, date, &out);
+    habits_reply(c, r, out, NULL, 200);
+}
+
 typedef enum {
     NEEDS_NOTHING,
     NEEDS_AUTH,
     NEEDS_AUTH_AND_STORAGE,
     NEEDS_CONTENT, /* só cfg.content */
-    NEEDS_ALL      /* cfg.content + cfg.auth + cfg.storage */
+    NEEDS_ALL,     /* cfg.content + cfg.auth + cfg.storage */
+    NEEDS_HABITS   /* cfg.auth + cfg.habits */
 } route_needs;
 
 typedef struct {
@@ -807,6 +1025,18 @@ static const api_route api_routes[] = {
     {"/api/quiz/submit", "POST", NEEDS_ALL, true, false, api_quiz_submit},
     {"/api/config", "GET", NEEDS_ALL, true, false, api_config_get},
     {"/api/config", "PUT", NEEDS_ALL, true, false, api_config_put},
+    {"/api/habits", "GET", NEEDS_HABITS, true, false, api_habits_list},
+    {"/api/habits", "POST", NEEDS_HABITS, true, false, api_habits_create},
+    {"/api/habits/:id", "GET", NEEDS_HABITS, true, false, api_habit_get},
+    {"/api/habits/:id", "PUT", NEEDS_HABITS, true, false, api_habit_put},
+    {"/api/habits/:id/archive", "POST", NEEDS_HABITS, true, false, api_habit_archive},
+    {"/api/habits/:id/entries", "GET", NEEDS_HABITS, true, false, api_entries_list},
+    {"/api/habits/:id/entries", "POST", NEEDS_HABITS, true, false, api_entry_add},
+    {"/api/habits/:id/calendar", "GET", NEEDS_HABITS, true, false, api_habit_calendar},
+    {"/api/habits/:id/series", "GET", NEEDS_HABITS, true, false, api_habit_series},
+    {"/api/entries/:id", "PUT", NEEDS_HABITS, true, false, api_entry_put},
+    {"/api/entries/:id", "DELETE", NEEDS_HABITS, true, false, api_entry_delete},
+    {"/api/today", "GET", NEEDS_HABITS, true, false, api_today},
 #ifdef NOTCHLOG_TEST_HOOKS
     {"/api/_test/whoami-write", "POST", NEEDS_AUTH_AND_STORAGE, true, false,
      api_test_whoami_write},
@@ -823,6 +1053,7 @@ static bool route_available(const server *s, const api_route *r) {
     case NEEDS_CONTENT: return s->cfg.content != NULL;
     case NEEDS_ALL:
         return s->cfg.content != NULL && s->cfg.auth != NULL && s->cfg.storage != NULL;
+    case NEEDS_HABITS: return s->cfg.auth != NULL && s->cfg.habits != NULL;
     default: return true;
     }
 }
@@ -832,15 +1063,44 @@ static bool is_mutating(const char *m) {
            strcmp(m, "DELETE") == 0;
 }
 
+/*
+ * Casa path com o padrão segmento a segmento; ":id" aceita qualquer segmento não vazio, copiado
+ * para id ("" se não couber: o handler responde 404). Sem ":id" no padrão, id fica intocado.
+ */
+static bool path_match(const char *pat, const char *path, char *id, size_t cap) {
+    while (*pat != '\0' && *path != '\0') {
+        if (strncmp(pat, ":id", 3) == 0 && (pat[3] == '/' || pat[3] == '\0')) {
+            size_t n = strcspn(path, "/");
+            if (n == 0) return false;
+            if (n < cap) {
+                memcpy(id, path, n);
+                id[n] = '\0';
+            } else {
+                id[0] = '\0';
+            }
+            pat += 3;
+            path += n;
+            continue;
+        }
+        if (*pat != *path) return false;
+        pat++;
+        path++;
+    }
+    return *pat == '\0' && *path == '\0';
+}
+
 /* Ordem de contracts/http-auth.md: 404 → 405 → 415 → (403 do cadastro) → 401 → handler. */
 static void route_api(conn *c, const http_request *req, const char *path, const char *body,
                       size_t blen) {
     const api_route *match = NULL;
     char allow[96] = "Allow: ";
     bool path_found = false;
+    char id[40] = "";
+    bool has_id = false;
     for (size_t i = 0; i < sizeof api_routes / sizeof api_routes[0]; i++) {
         const api_route *r = &api_routes[i];
-        if (strcmp(r->path, path) != 0 || !route_available(c->s, r)) continue;
+        if (!route_available(c->s, r) || !path_match(r->path, path, id, sizeof id)) continue;
+        has_id = strstr(r->path, ":id") != NULL;
         if (path_found) strcat(allow, ", ");
         strcat(allow, r->method);
         path_found = true;
@@ -864,7 +1124,8 @@ static void route_api(conn *c, const http_request *req, const char *path, const 
         return;
     }
     auth_user user;
-    api_ctx x = {.req = req, .body = body, .body_len = blen, .user = NULL};
+    api_ctx x = {.req = req, .body = body, .body_len = blen, .user = NULL,
+                 .id = has_id ? id : NULL};
     if (match->session) {
         if (!require_session(c, req, &user)) return;
         x.user = &user;
@@ -1057,6 +1318,7 @@ void server_config_default(server_config *cfg) {
     cfg->auth = NULL;
     cfg->storage = NULL;
     cfg->content = NULL;
+    cfg->habits = NULL;
 }
 
 uint16_t server_port(const server *s) { return s->port; }

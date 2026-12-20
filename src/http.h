@@ -117,6 +117,17 @@ bool http_is_json_content_type(const http_request *req);
 int http_decode_path(const char *target, size_t target_len, char *out, size_t out_cap);
 
 /*
+ * Procura o parâmetro `name` (terminado em NUL, comparação exata depois de decodificar) na query
+ * do alvo bruto, isto é, entre o primeiro '?' e o '#' ou o fim. Decodifica %XX e '+' (espaço).
+ * Copia o valor da primeira ocorrência para out (terminado em NUL); parâmetro sem '=' vale "".
+ * Retorna o número de ocorrências (0, com out = "", se ausente) ou −1 se alguma ocorrência de
+ * `name` tiver '%' malformado, byte de controle (< 0x20 ou 0x7F) ou se o primeiro valor não
+ * couber em cap. Outros parâmetros, mesmo malformados, são ignorados.
+ */
+int http_query_get(const char *target, size_t target_len, const char *name, char *out,
+                   size_t cap);
+
+/*
  * Content-Type pela extensão do último segmento de `path` (terminado em NUL), sem diferenciar
  * maiúsculas de minúsculas: .html, .css, .js, .svg, .json; demais → application/octet-stream.
  * Devolve string estática.

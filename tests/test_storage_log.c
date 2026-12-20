@@ -257,6 +257,127 @@ SUITE(storage_log) {
         free(buf);
     }
 
+    /* research R6 — base: N eventos válidos (prev). */
+    size_t cur_len;
+    char *cur;
+
+    /* (a) Falha de escrita e de fsync: −1 e arquivo byte a byte igual ao anterior. */
+    {
+        static const storage_stage stages[] = {STORAGE_STAGE_WRITE, STORAGE_STAGE_FSYNC};
+        for (int k = 0; k < 2; k++) {
+            CHECK_INT_EQ(fx_write_file(path, prev, prev_len), 0);
+            storage_test_fail_append(stages[k], k == 0 ? ENOSPC : EIO);
+            errno = 0;
+            CHECK_INT_EQ(append_n(st, 77), -1);
+            CHECK_INT_EQ(errno, k == 0 ? ENOSPC : EIO);
+            cur = fx_read_file(path, &cur_len);
+            CHECK(cur != NULL && cur_len == prev_len && memcmp(cur, prev, prev_len) == 0);
+            free(cur);
+            CHECK_INT_EQ(read_log(st, &c, &bad, &logbuf, &loglen, log), 0);
+            CHECK_INT_EQ(c.count, N);
+        }
+        /* Arquivo novo: a falha o deixa vazio (nenhum evento aparece). */
+        CHECK_INT_EQ(unlink(path), 0);
+        storage_test_fail_append(STORAGE_STAGE_WRITE, ENOSPC);
+        CHECK_INT_EQ(append_n(st, 78), -1);
+        cur = fx_read_file(path, &cur_len);
+        CHECK(cur != NULL && cur_len == 0);
+        free(cur);
+        /* O gatilho foi consumido: o próximo anexa. */
+        CHECK_INT_EQ(append_n(st, 79), 0);
+        CHECK_INT_EQ(read_log(st, &c, &bad, &logbuf, &loglen, log), 0);
+        CHECK_INT_EQ(c.count, 1);
+    }
+
+    /* (b) Última linha com '\n' mas JSON cortado: o append a descarta com aviso e a leitura
+     * seguinte devolve todos os eventos válidos (antes da correção: EBADMSG na linha N). */
+    {
+        static const char *const tails[] = {"{\"v\":1,\"n\":    \n", "{\"v\":1,\"evento\":\"ad\n",
+                                            "\n", "lixo\n"};
+        for (size_t k = 0; k < sizeof tails / sizeof tails[0]; k++) {
+            size_t tl = strlen(tails[k]);
+            char *buf = malloc(prev_len + tl);
+            memcpy(buf, prev, prev_len);
+            memcpy(buf + prev_len, tails[k], tl);
+            CHECK_INT_EQ(fx_write_file(path, buf, prev_len + tl), 0);
+            fflush(log);
+            size_t before = loglen;
+            CHECK_INT_EQ(append_n(st, 200), 0);
+            fflush(log);
+            CHECK(loglen > before && strstr(logbuf + before, "eventos.log") != NULL);
+            errno = 0;
+            CHECK_INT_EQ(read_log(st, &c, &bad, &logbuf, &loglen, log), 0);
+            CHECK_INT_EQ(c.count, N + 1);
+            CHECK_INT_EQ((int)c.n[N], 200);
+            cur = fx_read_file(path, &cur_len);
+            CHECK(cur != NULL && cur_len > prev_len && memcmp(cur, prev, prev_len) == 0);
+            free(cur);
+            free(buf);
+        }
+        /* Linha inválida seguida de fragmento: dano (EBADMSG) e arquivo intacto. */
+        static const char junk[] = "{lixo}\n{\"v\":1,\"n\":";
+        char *buf = malloc(prev_len + sizeof junk);
+        memcpy(buf, prev, prev_len);
+        memcpy(buf + prev_len, junk, sizeof junk - 1);
+        size_t bl = prev_len + sizeof junk - 1;
+        CHECK_INT_EQ(fx_write_file(path, buf, bl), 0);
+        errno = 0;
+        CHECK_INT_EQ(append_n(st, 201), -1);
+        CHECK_INT_EQ(errno, EBADMSG);
+        cur = fx_read_file(path, &cur_len);
+        CHECK(cur != NULL && cur_len == bl && memcmp(cur, buf, bl) == 0);
+        free(cur);
+        free(buf);
+    }
+
+    /* (c) Última linha íntegra de outra versão, sem "v" ou longa demais: dano na leitura e no
+     * append, arquivo byte a byte igual. */
+    {
+        size_t big = STORAGE_LOG_LINE_MAX + 10;
+        char *huge = malloc(big + 1);
+        memcpy(huge, "{\"v\":1,\"s\":\"", 12);
+        memset(huge + 12, 'a', big - 14);
+        memcpy(huge + big - 2, "\"}", 2);
+        huge[big] = '\n';
+        char deep[80];
+        size_t dl = 0;
+        for (int i = 0; i < 33; i++) deep[dl++] = '[';
+        for (int i = 0; i < 33; i++) deep[dl++] = ']';
+        deep[dl++] = '\n';
+        const struct {
+            const char *s;
+            size_t len;
+        } tails[] = {
+            {"{\"v\":2,\"evento\":\"add\"}\n", 23},
+            {"{\"evento\":\"add\"}\n", 17},
+            {"[1,2,3]\n", 8},
+            {"{\"v\":\"1\"}\n", 10},
+            {huge, big + 1},
+            {deep, dl},
+        };
+        for (size_t k = 0; k < sizeof tails / sizeof tails[0]; k++) {
+            size_t bl = prev_len + tails[k].len;
+            char *buf = malloc(bl);
+            memcpy(buf, prev, prev_len);
+            memcpy(buf + prev_len, tails[k].s, tails[k].len);
+            CHECK_INT_EQ(fx_write_file(path, buf, bl), 0);
+            errno = 0;
+            bad = 0;
+            CHECK_INT_EQ(read_log(st, &c, &bad, &logbuf, &loglen, log), -1);
+            CHECK_INT_EQ(errno, EBADMSG);
+            CHECK_INT_EQ(bad, N + 1);
+            errno = 0;
+            CHECK_INT_EQ(append_n(st, 300), -1);
+            CHECK_INT_EQ(errno, EBADMSG);
+            cur = fx_read_file(path, &cur_len);
+            CHECK(cur != NULL && cur_len == bl && memcmp(cur, buf, bl) == 0);
+            free(cur);
+            free(buf);
+        }
+        free(huge);
+    }
+    CHECK_INT_EQ(fx_write_file(path, prev, prev_len), 0);
+
     storage_user_unlock(st, UID);
     errno = 0;
     CHECK_INT_EQ(storage_log_read(st, UID, "eventos.log", collect_cb, &c, NULL), -1);

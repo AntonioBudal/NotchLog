@@ -407,6 +407,64 @@ int http_decode_path(const char *target, size_t target_len, char *out, size_t ou
 }
 
 /* ------------------------------------------------------------------------------------ */
+/* Query                                                                                 */
+
+/* Próximo byte decodificado de s[*i..end), avançando *i. −1 se malformado ou de controle. */
+static int query_byte(const char *s, size_t *i, size_t end) {
+    int c = (unsigned char)s[(*i)++];
+    if (c == '+') return ' ';
+    if (c == '%') {
+        if (end - *i < 2) return -1;
+        int hi = hexval((unsigned char)s[*i]), lo = hexval((unsigned char)s[*i + 1]);
+        if (hi < 0 || lo < 0) return -1;
+        c = hi * 16 + lo;
+        *i += 2;
+    }
+    return c < 0x20 || c == 0x7f ? -1 : c;
+}
+
+int http_query_get(const char *target, size_t target_len, const char *name, char *out,
+                   size_t cap) {
+    if (target == NULL || name == NULL || out == NULL || cap == 0) return -1;
+    out[0] = '\0';
+    const char *hash = memchr(target, '#', target_len);
+    size_t len = hash != NULL ? (size_t)(hash - target) : target_len;
+    const char *q = memchr(target, '?', len);
+    if (q == NULL) return 0;
+
+    int count = 0;
+    size_t pos = (size_t)(q - target) + 1;
+    while (pos < len) {
+        size_t end = pos;
+        while (end < len && target[end] != '&') end++;
+        size_t eq = pos;
+        while (eq < end && target[eq] != '=') eq++;
+
+        size_t i = pos, k = 0;
+        bool same = true;
+        while (same && i < eq) {
+            int c = query_byte(target, &i, eq);
+            same = c >= 0 && name[k] != '\0' && c == (unsigned char)name[k];
+            if (same) k++;
+        }
+        if (same && name[k] == '\0') {
+            count++;
+            size_t o = 0;
+            for (i = eq < end ? eq + 1 : end; i < end;) {
+                int c = query_byte(target, &i, end);
+                if (c < 0) return -1;
+                if (count > 1) continue; /* só a primeira é copiada */
+                if (o + 1 >= cap) return -1;
+                out[o++] = (char)c;
+            }
+            if (count == 1) out[o] = '\0';
+        }
+        pos = end + 1;
+    }
+    return count;
+}
+
+/* ------------------------------------------------------------------------------------ */
 /* MIME                                                                                  */
 
 static const struct {

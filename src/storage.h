@@ -117,15 +117,23 @@ int storage_doc_read(storage *st, const char *user_id, const char *name, json_va
  * Logs JSONL (sempre por usuário; exigem o lock do usuário). name: [a-z0-9_-]+\.log.
  *
  * storage_log_append: event é objeto com "v":1 (senão EINVAL). Arquivo criado com 0600 (e
- * fsync da pasta). Se o último byte do arquivo não for '\n' (fragmento de queda), corta o
- * fragmento com aviso em log antes de gravar. A linha (JSON compacto + '\n') é gravada numa
- * única escrita e a função só retorna depois do fsync.
+ * fsync da pasta). A linha (JSON compacto + '\n') é gravada numa única escrita e a função só
+ * retorna depois do fsync. Antes de anexar, o fim do arquivo é conferido:
+ * - fragmento sem '\n', ou última linha completa que não é JSON válido (resto de queda): é
+ *   cortado, com aviso em log;
+ * - dano (ver storage_log_read) na última linha, ou linha inválida antes do fragmento:
+ *   −1/EBADMSG e o arquivo fica intacto.
+ * Se a escrita ou o fsync falhar, o arquivo é truncado ao tamanho anterior (melhor esforço), para
+ * que um evento recusado não reapareça depois.
  *
  * storage_log_read: chama cb(ctx, evento, número_da_linha) para cada linha completa e válida,
  * na ordem; evento é emprestado só durante a chamada. cb devolvendo ≠ 0 interrompe e esse
- * valor é retornado. A última linha sem '\n' ou inválida é ignorada com aviso em log.
- * Retorno: 0; −1/EBADMSG com a linha inválida (não final) em *bad_line (se não NULL); −1 com
- * errno de E/S. Arquivo inexistente ou vazio = 0 eventos, sem aviso.
+ * valor é retornado. A última linha sem '\n' ou que não é JSON válido é ignorada com aviso em log.
+ * Retorno: 0; −1/EBADMSG com a linha danificada em *bad_line (se não NULL); −1 com errno de E/S
+ * ou ENOMEM. Arquivo inexistente ou vazio = 0 eventos, sem aviso.
+ * É dano: linha que não é JSON válido antes do fim do arquivo e, em qualquer posição, inclusive
+ * a última, linha completa em JSON válido sem "v":1, acima de STORAGE_LOG_LINE_MAX ou aninhada
+ * além do limite de json_parse. Essas são dados que esta versão não entende, não restos de queda.
  */
 typedef int (*storage_log_cb)(void *ctx, const json_value *event, size_t line);
 int storage_log_append(storage *st, const char *user_id, const char *name,
@@ -151,6 +159,11 @@ typedef enum {
  * crash = true simula queda: o temporário fica no disco e nada é limpo. STORAGE_STAGE_NONE
  * desarma. Só para testes single-thread. */
 void storage_test_fail_at(storage_stage stage, int err, bool crash);
+
+/* O próximo storage_log_append falha em STORAGE_STAGE_WRITE (depois de gravar metade da linha) ou
+ * STORAGE_STAGE_FSYNC (linha inteira gravada) com errno = err; o gatilho é consumido.
+ * STORAGE_STAGE_NONE desarma. Só para testes single-thread. */
+void storage_test_fail_append(storage_stage stage, int err);
 #endif
 
 #endif

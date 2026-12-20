@@ -84,16 +84,6 @@ const char *config_result_code(config_result r) {
 /* ------------------------------------------------------------------------------------ */
 /* Struct                                                                                */
 
-/* Cópia profunda de um json_value (serializa e lê de volta: ida e volta garantida por json.h). */
-static json_value *json_clone(const json_value *v) {
-    size_t len;
-    char *text = json_serialize(v, &len);
-    if (text == NULL) return NULL;
-    json_value *r = json_parse(text, len, NULL, NULL);
-    free(text);
-    return r;
-}
-
 int config_default(const content *c, user_config *out) {
     memset(out, 0, sizeof *out);
     for (size_t a = 0; a < AREA_COUNT; a++) {

@@ -1,6 +1,7 @@
 /*
  * test_http.c — parser HTTP básico, tabela de MIME e decodificação de caminho (http.h).
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "harness.h"
@@ -167,4 +168,56 @@ SUITE(http_path) {
     /* Respeita target_len (sem NUL). */
     CHECK_INT_EQ(http_decode_path("/ab/../c", 3, out, sizeof out), 0);
     CHECK_STR_EQ(out, "/ab");
+}
+
+/* Valor e contagem de http_query_get como "n:valor". */
+static const char *q(const char *target, const char *name, size_t cap) {
+    static char res[600];
+    char out[512];
+    int n = http_query_get(target, strlen(target), name, out, cap);
+    if (n < 0) snprintf(res, sizeof res, "%d", n);
+    else snprintf(res, sizeof res, "%d:%s", n, out);
+    return res;
+}
+
+SUITE(http_query) {
+    const size_t C = 512;
+    CHECK_STR_EQ(q("/api/x", "from", C), "0:");
+    CHECK_STR_EQ(q("/api/x?", "from", C), "0:");
+    CHECK_STR_EQ(q("/api/x?to=1", "from", C), "0:");
+    CHECK_STR_EQ(q("/api/x?from=", "from", C), "1:");
+    CHECK_STR_EQ(q("/api/x?from", "from", C), "1:");
+    CHECK_STR_EQ(q("/api/x?from=2026-01-01&to=x&b=c", "from", C), "1:2026-01-01");
+    CHECK_STR_EQ(q("/api/x?a=1&from=2&b=3", "from", C), "1:2");
+    CHECK_STR_EQ(q("/api/x?a=1&b=3&from=9", "from", C), "1:9");
+    CHECK_STR_EQ(q("/api/x?from=1&from=2", "from", C), "2:1");
+    CHECK_STR_EQ(q("/api/x?fromx=1&xfrom=2&from=3", "from", C), "1:3");
+    CHECK_STR_EQ(q("/api/x?fromx=1", "from", C), "0:");
+    CHECK_STR_EQ(q("/api/x?fro=1", "from", C), "0:");
+    CHECK_STR_EQ(q("/api/x?item=Supino%20Reto", "item", C), "1:Supino Reto");
+    CHECK_STR_EQ(q("/api/x?item=Supino+Reto", "item", C), "1:Supino Reto");
+    CHECK_STR_EQ(q("/api/x?item=a%2Bb%26c%3Dd", "item", C), "1:a+b&c=d");
+    CHECK_STR_EQ(q("/api/x?item=Varia%C3%A7%C3%A3o", "item", C), "1:Variação");
+    CHECK_STR_EQ(q("/api/x?it%65m=1", "item", C), "1:1"); /* nome também é decodificado */
+    CHECK_STR_EQ(q("/api/x?item=a#item=b", "item", C), "1:a");
+    CHECK_STR_EQ(q("/api/x#?item=a", "item", C), "0:");
+    CHECK_STR_EQ(q("/api/x?a=b=c", "a", C), "1:b=c");
+    CHECK_STR_EQ(q("/api/x?&&item=1&&", "item", C), "1:1");
+    CHECK_STR_EQ(q("/api/x?item=%zz", "item", C), "-1");
+    CHECK_STR_EQ(q("/api/x?item=%4", "item", C), "-1");
+    CHECK_STR_EQ(q("/api/x?item=%", "item", C), "-1");
+    CHECK_STR_EQ(q("/api/x?item=a%0Ab", "item", C), "-1");
+    CHECK_STR_EQ(q("/api/x?item=a%00b", "item", C), "-1");
+    CHECK_STR_EQ(q("/api/x?item=a%7Fb", "item", C), "-1");
+    CHECK_STR_EQ(q("/api/x?item=ok&item=%zz", "item", C), "-1"); /* repetição malformada */
+    CHECK_STR_EQ(q("/api/x?outro=%zz&item=ok", "item", C), "1:ok"); /* outros são ignorados */
+    CHECK_STR_EQ(q("/api/x?item=12345", "item", 6), "1:12345");
+    CHECK_STR_EQ(q("/api/x?item=123456", "item", 6), "-1");
+    CHECK_STR_EQ(q("/api/x?item=1&item=1234567", "item", 3), "2:1"); /* só a 1ª é copiada */
+    char out[4] = "zz";
+    CHECK_INT_EQ(http_query_get("/x?a=1", 6, "a", out, 0), -1);
+    CHECK_INT_EQ(http_query_get("/x?a=1", 6, NULL, out, 4), -1);
+    /* target_len limita a leitura. */
+    CHECK_INT_EQ(http_query_get("/x?a=12", 6, "a", out, sizeof out), 1);
+    CHECK_STR_EQ(out, "1");
 }
