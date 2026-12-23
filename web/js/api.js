@@ -35,6 +35,12 @@ const MENSAGENS = {
   invalid_date: 'erro.data',
   invalid_note: 'erro.nota',
   invalid_range: 'erro.intervalo_datas',
+  invalid_scope: 'erro.escopo',
+  invalid_title: 'erro.titulo',
+  invalid_deadline: 'erro.prazo',
+  invalid_project: 'erro.projeto',
+  invalid_status: 'erro.status',
+  project_not_found: 'erro.projeto_inexistente',
 };
 
 export class ApiErro extends Error {

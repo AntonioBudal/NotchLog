@@ -8,16 +8,14 @@ import { aplicarTema, previa } from './theme.js';
 import AuthView from './views/AuthView.js';
 import HabitDetailView from './views/HabitDetailView.js';
 import HabitsView from './views/HabitsView.js';
-import PlaceholderView from './views/PlaceholderView.js';
+import ProjectDetailView from './views/ProjectDetailView.js';
+import ProjectsView from './views/ProjectsView.js';
 import QuizView from './views/QuizView.js';
 import SettingsView from './views/SettingsView.js';
+import TasksView from './views/TasksView.js';
 import TodayView from './views/TodayView.js';
 
-const emEspera = (titulo) => ({
-  tela: PlaceholderView, titulo, props: () => ({ titulo: t(titulo) }),
-});
-
-// Rota → tela. A spec 009 troca emEspera(...) pela tela real.
+// Rota → tela.
 const TELAS = {
   entrar: { tela: AuthView, titulo: 'ui.entrar', props: () => ({ modo: 'entrar' }) },
   cadastro: { tela: AuthView, titulo: 'ui.criar_conta', props: () => ({ modo: 'cadastro' }) },
@@ -29,8 +27,14 @@ const TELAS = {
     item: 'habitos', // o que a navegação marca como atual
     props: () => ({ id: parametro.value }),
   },
-  projetos: emEspera('area.projetos'),
-  tarefas: emEspera('area.tarefas'),
+  projetos: { tela: ProjectsView, titulo: 'area.projetos' },
+  projeto: {
+    tela: ProjectDetailView,
+    titulo: 'projeto.titulo',
+    item: 'projetos',
+    props: () => ({ id: parametro.value }),
+  },
+  tarefas: { tela: TasksView, titulo: 'area.tarefas' },
   quiz: { tela: QuizView, titulo: 'quiz.titulo' },
   personalizacao: { tela: SettingsView, titulo: 'ui.personalizacao' },
 };

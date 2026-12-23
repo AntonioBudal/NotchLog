@@ -1,5 +1,6 @@
 /*
- * graficos.css — histórico do hábito: alternador, grades do calendário, linha no tempo e lista crua.
+ * graficos.css — histórico do hábito (alternador, grades do calendário, linha no tempo e lista crua)
+ * e gráfico de escopo do projeto.
  * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4. As cores do
  * SVG vêm só destas classes, nunca de atributos.
  */
@@ -122,7 +123,11 @@
 .anual svg {
   width: 676px;
 }
-.anual .rotulo-eixo {
+.compacto svg {
+  width: 292px;
+}
+.anual .rotulo-eixo,
+.compacto .rotulo-eixo {
   font-size: 10px;
 }
 .nivel-0 {
@@ -177,4 +182,21 @@
 }
 .ponto {
   fill: var(--text);
+}
+
+/* Escopo do projeto: concluídas em área, total em .serie; as formas diferem, além da cor */
+.area-concluidas {
+  fill: var(--cal-2);
+}
+.marco {
+  stroke: var(--muted);
+}
+.marco-prazo {
+  stroke-dasharray: 5 4;
+}
+/* O contorno na cor do fundo interrompe as linhas verticais que passam por trás do texto */
+.rotulo-marco {
+  stroke: var(--bg);
+  stroke-width: 4px;
+  paint-order: stroke;
 }

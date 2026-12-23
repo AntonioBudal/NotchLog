@@ -9,13 +9,17 @@
  *   3. nenhum endereço externo;
  *   4. .css sem cor literal, sem @import, animação, gradiente nem sombra, e font-family só por
  *      var(--font-...);
- *   5. toda chave literal de texto ('ui.…', 'erro.…', 'hoje.…' etc.) existe em strings.json. Por
+ *   5. .js sem cor literal nem `style=`: as cores vêm das classes de web/css/;
+ *   6. toda chave literal de texto ('ui.…', 'erro.…', 'hoje.…' etc.) existe em strings.json. Por
  *      isso, atributos de template não podem ser só uma expressão como "habito.id".
+ * web_final: a tela de espera das primeiras versões, seu texto e suas referências não existem mais.
  * web_measures: todo tipo de medida do servidor tem módulo em web/js/measures/, importado e listado
  * em index.js, e o texto medida.<nome>.
  * web_visualizations: a tabela de web/js/visualizations/index.js atende o servidor e os tipos de
- * medida, e nenhum módulo da pasta usa cor literal nem `style=`
- * (specs/008-ui-charts-svg/research.md, R14).
+ * medida (specs/008-ui-charts-svg/research.md, R14).
+ *
+ * readme: README.md não cita specs/, e todo caminho entre crases sob src/, web/, tests/, content/ ou
+ * third_party/ existe; padrões com `*`, `<` ou `…` ficam de fora.
  *
  * Limites da extração: atributos HTML sem aspas não são vistos, e comentários não são pulados.
  */
@@ -348,7 +352,7 @@ static void confere_estilos(const char *caminho, char *css) {
 static void confere_textos(const contexto *cx, const char *caminho, const char *js) {
     static const char *const prefixos[] = {"ui.",   "erro.",   "quiz.",  "app.",
                                            "hoje.", "habito.", "medida.",
-                                           "visualizacao.", "historico."};
+                                           "visualizacao.", "historico.", "projeto.", "tarefa."};
     for (const char *p = js; *p; p++) {
         if (*p != '\'' && *p != '"') continue;
         for (size_t i = 0; i < sizeof prefixos / sizeof prefixos[0]; i++) {
@@ -364,6 +368,25 @@ static void confere_textos(const contexto *cx, const char *caminho, const char *
                     "%s: texto \"%s\" ausente de content/strings.json", caminho, chave);
         }
     }
+}
+
+/* "#" seguido de exatamente 3 ou 6 dígitos hexadecimais, ou NULL. */
+static const char *cor_hexadecimal(const char *js) {
+    for (const char *p = js; (p = strchr(p, '#')) != NULL; p++) {
+        size_t n = strspn(p + 1, "0123456789abcdefABCDEF");
+        if ((n == 3 || n == 6) && fronteira(p[1 + n])) return p;
+    }
+    return NULL;
+}
+
+/* As cores ficam nas classes de web/css/: nem literais nem atributo de estilo no código. */
+static void confere_sem_cor(const char *caminho, const char *js) {
+    static const char *const proibidos[] = {"rgb", "hsl", "style="};
+    const char *cor = cor_hexadecimal(js);
+    confere(cor == NULL, "%s: cor literal %.7s", caminho, cor ? cor : "");
+    for (size_t i = 0; i < sizeof proibidos / sizeof proibidos[0]; i++)
+        confere(strstr(js, proibidos[i]) == NULL, "%s: \"%s\" não é permitido", caminho,
+                proibidos[i]);
 }
 
 static bool termina_com(const char *s, const char *fim) {
@@ -394,7 +417,10 @@ static void confere_arquivo(contexto *cx, const char *arquivo) {
     confere_entrega(cx->port, caminho, mime, texto, len);
     confere_referencias(cx, caminho, texto);
     confere_sem_externos(caminho, texto);
-    if (js) confere_textos(cx, caminho, texto);
+    if (js) {
+        confere_textos(cx, caminho, texto);
+        confere_sem_cor(caminho, texto);
+    }
     if (css) confere_estilos(caminho, texto); /* altera texto: por último */
     free(texto);
 }
@@ -446,6 +472,95 @@ SUITE(web_files) {
         server_stop(s);
     }
     content_free(ct);
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* web_final                                                                            */
+
+/* Nenhum .js de pasta, nem das subpastas, cita marca. Devolve quantos leu. */
+static size_t confere_sem_citar(const char *pasta, const char *const *marcas, size_t n) {
+    DIR *d = opendir(pasta);
+    confere(d != NULL, "%s: pasta ilegível", pasta);
+    size_t lidos = 0;
+    for (struct dirent *e; d != NULL && (e = readdir(d)) != NULL;) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        char filho[REF_LEN];
+        int w = snprintf(filho, sizeof filho, "%s/%s", pasta, e->d_name);
+        struct stat st;
+        bool ok = w > 0 && (size_t)w < sizeof filho && stat(filho, &st) == 0;
+        confere(ok, "%s/%s: inacessível", pasta, e->d_name);
+        if (!ok) continue;
+        if (S_ISDIR(st.st_mode)) lidos += confere_sem_citar(filho, marcas, n);
+        if (S_ISDIR(st.st_mode) || !termina_com(filho, ".js")) continue;
+        size_t len = 0;
+        char *js = fx_read_file(filho, &len);
+        confere(js != NULL, "%s: ilegível", filho);
+        for (size_t i = 0; js != NULL && i < n; i++)
+            confere(strstr(js, marcas[i]) == NULL, "%s: ainda cita %s", filho, marcas[i]);
+        free(js);
+        lidos++;
+    }
+    if (d != NULL) closedir(d);
+    return lidos;
+}
+
+SUITE(web_final) {
+    static const char *const marcas[] = {"PlaceholderView", "ui.em_espera", "emEspera"};
+    struct stat st;
+    confere(stat(WEB_ROOT "/js/views/PlaceholderView.js", &st) != 0,
+            "a tela de espera voltou a web/js/views/");
+    CHECK(confere_sem_citar(WEB_ROOT "/js", marcas, sizeof marcas / sizeof marcas[0]) > 0);
+
+    char err[256] = "";
+    content *ct = NULL;
+    CHECK_INT_EQ(content_load("content", &ct, err, sizeof err), 0);
+    if (ct == NULL) return;
+    confere(content_text(ct, "ui.em_espera") == NULL, "strings.json ainda traz ui.em_espera");
+    content_free(ct);
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* readme                                                                               */
+
+/* Caminho do repositório a conferir: começa por uma pasta versionada e não é um padrão. */
+static bool caminho_do_repo(const char *s) {
+    static const char *const pastas[] = {"src/", "web/", "tests/", "content/", "third_party/"};
+    if (strchr(s, '*') != NULL || strchr(s, '<') != NULL || strstr(s, "…") != NULL) return false;
+    for (size_t i = 0; i < sizeof pastas / sizeof pastas[0]; i++)
+        if (strncmp(s, pastas[i], strlen(pastas[i])) == 0) return true;
+    return false;
+}
+
+SUITE(readme) {
+    size_t len = 0, caminhos = 0;
+    char *texto = fx_read_file("README.md", &len);
+    CHECK(texto != NULL);
+    if (texto == NULL) return;
+    confere(strstr(texto, "specs/") == NULL, "README.md cita specs/, que um clone não tem");
+    bool bloco = false; /* dentro de um bloco de código, crases não delimitam nada */
+    for (char *linha = texto, *prox; linha != NULL; linha = prox) {
+        prox = strchr(linha, '\n');
+        if (prox != NULL) *prox++ = '\0';
+        if (strncmp(linha + strspn(linha, " "), "```", 3) == 0) {
+            bloco = !bloco;
+            continue;
+        }
+        char *abre = bloco ? NULL : strchr(linha, '`');
+        while (abre != NULL) {
+            char *fecha = strchr(abre + 1, '`');
+            if (fecha == NULL) break;
+            *fecha = '\0';
+            if (caminho_do_repo(abre + 1)) {
+                struct stat st;
+                confere(stat(abre + 1, &st) == 0, "README.md cita %s, que não existe", abre + 1);
+                caminhos++;
+            }
+            abre = strchr(fecha + 1, '`');
+        }
+    }
+    CHECK(!bloco);
+    CHECK(caminhos > 0);
+    free(texto);
 }
 
 /* ------------------------------------------------------------------------------------ */
@@ -559,29 +674,6 @@ static void confere_tipos(const vis_linha *v) {
     confere(n > 0, "visualização \"%s\": supportedTypes vazio", v->id);
 }
 
-/* "#" seguido de exatamente 3 ou 6 dígitos hexadecimais, ou NULL. */
-static const char *cor_hexadecimal(const char *js) {
-    for (const char *p = js; (p = strchr(p, '#')) != NULL; p++) {
-        size_t n = strspn(p + 1, "0123456789abcdefABCDEF");
-        if ((n == 3 || n == 6) && fronteira(p[1 + n])) return p;
-    }
-    return NULL;
-}
-
-static void confere_sem_cor(const char *arquivo) {
-    static const char *const proibidos[] = {"rgb", "hsl", "style="};
-    size_t len = 0;
-    char *js = fx_read_file(arquivo, &len);
-    confere(js != NULL, "%s: ilegível", arquivo);
-    if (js == NULL) return;
-    const char *cor = cor_hexadecimal(js);
-    confere(cor == NULL, "%s: cor literal %.7s", arquivo, cor ? cor : "");
-    for (size_t i = 0; i < sizeof proibidos / sizeof proibidos[0]; i++)
-        confere(strstr(js, proibidos[i]) == NULL, "%s: \"%s\" não é permitido", arquivo,
-                proibidos[i]);
-    free(js);
-}
-
 SUITE(web_visualizations) {
     CHECK(cor_hexadecimal("a '#fff' b") != NULL);
     CHECK(cor_hexadecimal("'#1f2328'") != NULL);
@@ -612,18 +704,4 @@ SUITE(web_visualizations) {
         for (size_t i = 0; i < n; i++) atendido = atendido || cita(linhas[i].tipos, nome);
         confere(atendido, "tipo \"%s\" sem visualização", nome);
     }
-
-    size_t arquivos = 0;
-    DIR *d = opendir(VIS_DIR);
-    CHECK(d != NULL);
-    for (struct dirent *e; d != NULL && (e = readdir(d)) != NULL;) {
-        if (!termina_com(e->d_name, ".js")) continue;
-        char arquivo[REF_LEN];
-        int w = snprintf(arquivo, sizeof arquivo, VIS_DIR "/%s", e->d_name);
-        confere(w > 0 && (size_t)w < sizeof arquivo, "%s: nome longo demais", e->d_name);
-        confere_sem_cor(arquivo);
-        arquivos++;
-    }
-    if (d != NULL) closedir(d);
-    CHECK(arquivos > 0);
 }

@@ -91,6 +91,8 @@ SUITE(web_refs);
 SUITE(web_files);
 SUITE(web_measures);
 SUITE(web_visualizations);
+SUITE(web_final);
+SUITE(readme);
 SUITE(traversal);
 SUITE(limits_server);
 SUITE(concurrency);
@@ -178,6 +180,8 @@ static const struct {
     {"web_files", suite_web_files},
     {"web_measures", suite_web_measures},
     {"web_visualizations", suite_web_visualizations},
+    {"web_final", suite_web_final},
+    {"readme", suite_readme},
     {"traversal", suite_traversal},
     {"limits_server", suite_limits_server},
     {"concurrency", suite_concurrency},

@@ -1,12 +1,13 @@
 // CalendarView.js — calendário: a grade de um mês ou de um ano, com a intensidade de cada dia.
 // A cor compara os dias do período exibido entre si, nunca com a meta. O gráfico tem um só ponto de
 // foco, e o dia selecionado aparece por extenso na linha abaixo dele.
+// Com `compacto`, só a imagem das 12 semanas que terminam na atual, com período e resumo em texto.
 import {
   computed, nextTick, ref, watch,
 } from '/vendor/vue.esm-browser.prod.js';
 import { t } from '../api.js';
 import {
-  diaDaSemana, formatarMes, somarDias, somarPeriodos,
+  diaDaSemana, formatarMes, inicioDoPeriodo, somarDias, somarPeriodos,
 } from '../dates.js';
 import { comUnidade, textoUltima } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
@@ -15,8 +16,13 @@ import { usarConsulta } from './consulta.js';
 
 const PRIMEIRO_ANO = 1970; // o servidor não aceita datas anteriores
 
+const SEMANAS_COMPACTAS = 12;
+
 // Medidas em unidades do viewBox. `casa` é o espaço de um dia; `bloco`, o retângulo de cor.
+// `colunas` diz o que cada coluna representa: um dia da semana ou uma semana.
 const MENSAL = {
+  classe: 'mensal',
+  colunas: 'dias',
   largura: 280,
   altura: 282,
   esquerda: 0,
@@ -26,6 +32,8 @@ const MENSAL = {
   teclas: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 },
 };
 const ANUAL = {
+  classe: 'anual',
+  colunas: 'semanas',
   largura: 676, // 28 dos rótulos e até 54 semanas de 12
   altura: 104,
   esquerda: 28,
@@ -34,12 +42,23 @@ const ANUAL = {
   bloco: { x: 1, y: 1, largura: 10, altura: 10 },
   teclas: { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 },
 };
+const COMPACTA = {
+  classe: 'compacto',
+  colunas: 'semanas',
+  largura: 292, // 28 dos rótulos e 12 semanas de 22
+  altura: 128,
+  esquerda: 28,
+  topo: 16,
+  casa: { largura: 22, altura: 16 },
+  bloco: { x: 1, y: 1, largura: 20, altura: 14 },
+};
 
 export default {
   props: {
     habito: { type: Object, required: true },
     hoje: { type: String, required: true },
     versao: { type: Number, required: true },
+    compacto: { type: Boolean, default: false },
   },
   emits: ['gravado', 'desatualizado'],
   setup(props) {
@@ -55,13 +74,21 @@ export default {
     const selecionado = ref(props.hoje);
 
     const inicio = computed(() => {
+      if (props.compacto) {
+        return somarPeriodos('week', inicioDoPeriodo('week', props.hoje), 1 - SEMANAS_COMPACTAS);
+      }
       const numero = modo.value === 'mes' ? String(mes.value).padStart(2, '0') : '01';
       return `${ano.value}-${numero}-01`;
     });
-    const fim = computed(() => (modo.value === 'mes'
-      ? somarDias(somarPeriodos('month', inicio.value, 1), -1) : `${ano.value}-12-31`));
-    const titulo = computed(() => (modo.value === 'mes'
-      ? formatarMes(inicio.value) : String(ano.value)));
+    const fim = computed(() => {
+      if (props.compacto) return somarDias(inicio.value, 7 * SEMANAS_COMPACTAS - 1);
+      return modo.value === 'mes'
+        ? somarDias(somarPeriodos('month', inicio.value, 1), -1) : `${ano.value}-12-31`;
+    });
+    const titulo = computed(() => {
+      if (props.compacto) return t('historico.faixa', { menor: inicio.value, maior: fim.value });
+      return modo.value === 'mes' ? formatarMes(inicio.value) : String(ano.value);
+    });
     const temAnterior = computed(() => inicio.value > `${PRIMEIRO_ANO}-01-01`);
     const temProximo = computed(() => fim.value < props.hoje);
 
@@ -96,7 +123,10 @@ export default {
       return `/api/habits/${props.habito.id}/calendar?${busca}`;
     }, () => props.versao);
 
-    const forma = computed(() => (modo.value === 'mes' ? MENSAL : ANUAL));
+    const forma = computed(() => {
+      if (props.compacto) return COMPACTA;
+      return modo.value === 'mes' ? MENSAL : ANUAL;
+    });
 
     // Dias do período em ordem, com posição na grade, valor e nível de 0 a 4.
     const dias = computed(() => {
@@ -115,7 +145,8 @@ export default {
       for (let data = inicio.value; data <= fim.value; data = somarDias(data, 1)) {
         const lugar = antes + lista.length;
         const semana = Math.floor(lugar / 7);
-        const [coluna, linha] = modo.value === 'mes' ? [lugar % 7, semana] : [semana, lugar % 7];
+        const [coluna, linha] = forma.value.colunas === 'dias'
+          ? [lugar % 7, semana] : [semana, lugar % 7];
         const dia = porData.get(data) ?? null;
         const magnitude = magnitudes.get(data) ?? null;
         lista.push({
@@ -139,15 +170,15 @@ export default {
       t(perder.value ? 'historico.sem_ocorrencia' : 'historico.sem_registro'));
 
     const rotulos = computed(() => {
-      const { casa, esquerda, topo } = forma.value;
-      if (modo.value === 'mes') {
+      const { casa, colunas, esquerda, topo } = forma.value;
+      if (colunas === 'dias') {
         return [1, 2, 3, 4, 5, 6, 7].map((dia) => ({
           texto: t(`habito.dia_${dia}`), x: (dia - 0.5) * casa.largura, y: 11, classe: 'meio',
         }));
       }
       return [
         ...[1, 3, 5, 7].map((dia) => ({
-          texto: t(`habito.dia_${dia}`), x: 0, y: topo + (dia - 1) * casa.altura + 10,
+          texto: t(`habito.dia_${dia}`), x: 0, y: topo + (dia - 0.5) * casa.altura + 4,
         })),
         // Na coluna da semana do dia 1.
         ...dias.value.filter(({ numero }) => numero === 1).map(({ data, x }) => ({
@@ -201,14 +232,14 @@ export default {
 
     function apontar(evento) {
       if (evento.type === 'pointermove' && evento.pointerType !== 'mouse') return; // toque rola
-      const { altura, casa, esquerda, largura, topo } = forma.value;
+      const { altura, casa, colunas, esquerda, largura, topo } = forma.value;
       const quadro = grafico.value.querySelector('svg').getBoundingClientRect();
       const x = ((evento.clientX - quadro.left) * largura) / quadro.width - esquerda;
       const y = ((evento.clientY - quadro.top) * altura) / quadro.height - topo;
       const coluna = Math.floor(x / casa.largura);
       const linha = Math.floor(y / casa.altura);
-      if (x < 0 || y < 0 || (modo.value === 'mes' ? coluna : linha) > 6) return;
-      const lugar = modo.value === 'mes' ? linha * 7 + coluna : coluna * 7 + linha;
+      if (x < 0 || y < 0 || (colunas === 'dias' ? coluna : linha) > 6) return;
+      const lugar = colunas === 'dias' ? linha * 7 + coluna : coluna * 7 + linha;
       const dia = dias.value[lugar - (diaDaSemana(inicio.value) - 1)];
       if (dia) selecionado.value = dia.data;
     }
@@ -246,18 +277,33 @@ export default {
       area.scrollLeft = x + 2 * ANUAL.casa.largura - area.clientWidth;
     }, { flush: 'post' });
 
+    const nome = computed(() => t('historico.grafico', {
+      habito: props.habito.nome, visualizacao: t('visualizacao.calendario'), periodo: titulo.value,
+    }));
+
+    // Compacto, o gráfico é uma imagem com nome; completo, um só ponto de foco que percorre os dias.
+    const papel = computed(() => (props.compacto ? { role: 'img' } : {
+      role: 'slider',
+      tabindex: 0,
+      'aria-describedby': 'grafico-resumo',
+      'aria-valuemin': 1,
+      'aria-valuemax': dias.value.length,
+      'aria-valuenow': indice.value + 1,
+      'aria-valuetext': inspecao.value,
+      onClick: apontar,
+      onKeydown: teclar,
+      onPointermove: apontar,
+    }));
+
     return {
-      apontar, classes, dados, dias, erro, escolhido, forma, grafico, indice,
-      inspecao, legenda, ler, modo, navegar, resumo, rotulos, t, teclar, temAnterior, temProximo,
-      titulo, trocarModo,
-      nome: computed(() => t('historico.grafico', {
-        habito: props.habito.nome, visualizacao: t('visualizacao.calendario'), periodo: titulo.value,
-      })),
+      classes, dados, dias, erro, escolhido, forma, grafico, inspecao, legenda, ler, modo, navegar,
+      nome, papel, resumo, rotulos, t, temAnterior, temProximo, titulo, trocarModo,
     };
   },
   template: `
     <div class="visualizacao">
-      <div class="acoes controles">
+      <p v-if="compacto" class="apoio numero">{{ titulo }}</p>
+      <div v-else class="acoes controles">
         <div class="alternador" role="group" :aria-label="t('historico.periodo')">
           <button type="button" :aria-pressed="modo === 'mes'" @click="trocarModo('mes')">
             {{ t('historico.mes') }}
@@ -286,26 +332,24 @@ export default {
       </template>
       <p v-if="!dados && !erro" role="status">{{ t('ui.carregando') }}</p>
       <template v-if="dados">
-        <div ref="grafico" :key="modo" class="grafico" :class="modo === 'mes' ? 'mensal' : 'anual'"
-          tabindex="0" role="slider" :aria-label="nome" aria-describedby="grafico-resumo"
-          aria-valuemin="1" :aria-valuemax="dias.length" :aria-valuenow="indice + 1"
-          :aria-valuetext="inspecao" @keydown="teclar" @pointermove="apontar" @click="apontar">
+        <div ref="grafico" :key="forma.classe" class="grafico" :class="forma.classe"
+          :aria-label="nome" v-bind="papel">
           <svg aria-hidden="true" :viewBox="'0 0 ' + forma.largura + ' ' + forma.altura">
             <text v-for="rotulo in rotulos" :key="rotulo.texto + rotulo.x" class="rotulo-eixo"
               :class="rotulo.classe" :x="rotulo.x" :y="rotulo.y">{{ rotulo.texto }}</text>
             <template v-for="dia in dias" :key="dia.data">
-              <text v-if="modo === 'mes'" class="rotulo-eixo meio" :x="dia.x + forma.bloco.largura / 2"
+              <text v-if="forma.colunas === 'dias'" class="rotulo-eixo meio" :x="dia.x + forma.bloco.largura / 2"
                 :y="dia.y - 4">{{ dia.numero }}</text>
               <rect :class="classes(dia)" :x="dia.x" :y="dia.y" :width="forma.bloco.largura"
                 :height="forma.bloco.altura"></rect>
             </template>
-            <rect class="selecao" :x="escolhido.x - 1" :y="escolhido.y - 1"
+            <rect v-if="!compacto" class="selecao" :x="escolhido.x - 1" :y="escolhido.y - 1"
               :width="forma.bloco.largura + 2" :height="forma.bloco.altura + 2"></rect>
           </svg>
         </div>
-        <p class="numero inspecao">{{ inspecao }}</p>
-        <p id="grafico-resumo" class="numero">{{ resumo }}</p>
-        <ul class="legenda numero">
+        <p v-if="!compacto" class="numero inspecao">{{ inspecao }}</p>
+        <p :id="compacto ? null : 'grafico-resumo'" class="numero">{{ resumo }}</p>
+        <ul v-if="!compacto" class="legenda numero">
           <li v-for="item in legenda" :key="item.classe">
             <svg aria-hidden="true" viewBox="0 0 12 12"><rect :class="item.classe" x="1" y="1"
               width="10" height="10"></rect></svg>

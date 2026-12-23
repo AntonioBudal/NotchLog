@@ -5,9 +5,10 @@ import {
   computed, nextTick, onMounted, reactive, ref,
 } from '/vendor/vue.esm-browser.prod.js';
 import { api, mensagemDe, t } from '../api.js';
-import { direcoesVisiveis } from '../habits.js';
+import { areasVisiveis, direcoesVisiveis } from '../habits.js';
 import { medidaDe, medidas } from '../measures/index.js';
 import { formatarNumero, lerNumero } from '../numbers.js';
+import { opcoesDeProjeto } from '../projects.js';
 
 const NOME_MAX = 100;
 const META_MAX = 1e9;
@@ -33,6 +34,7 @@ function abrirRascunho(habito) {
       vezes: String(frequencia?.vezes ?? ''),
     },
     meta: { valor: meta ? formatarNumero(meta.valor) : '', periodo: meta?.periodo ?? 'dia' },
+    projeto_id: habito?.projeto_id ?? null,
   };
 }
 
@@ -65,7 +67,8 @@ export default {
     const grupoDoErro = computed(() => {
       const grupo = erro.value?.campo?.split(/[.[]/)[0];
       const comLugar = ['nome', 'direcao', 'tipo_medida', 'frequencia', 'meta'].includes(grupo)
-        || (grupo === 'parametros' && medida.value.Parametros !== null);
+        || (grupo === 'parametros' && medida.value.Parametros !== null)
+        || (grupo === 'projeto_id' && projetos.value.length > 0);
       return comLugar ? grupo : null;
     });
     const erroParametros = computed(() => (grupoDoErro.value === 'parametros'
@@ -78,6 +81,20 @@ export default {
     }
 
     const descricaoTravado = computed(() => (travado.value ? 'habito-travado' : null));
+
+    // Sem projetos, sem a lista ou com a área Projetos oculta não há campo, e o vínculo é mantido.
+    const projetos = ref([]); // opções
+    const projetosIlegiveis = ref(false);
+
+    async function lerProjetos() {
+      if (!areasVisiveis().includes('projetos')) return;
+      projetosIlegiveis.value = false;
+      try {
+        projetos.value = opcoesDeProjeto((await api('GET', '/api/projects')).projetos);
+      } catch {
+        projetosIlegiveis.value = true;
+      }
+    }
 
     async function abrir() {
       falhaLeitura.value = null;
@@ -132,7 +149,9 @@ export default {
 
     // {corpo} pronto para envio ou {erro} do primeiro campo com problema.
     function montar() {
-      const { nome, direcao, tipo_medida, parametros, frequencia, meta } = rascunho.value;
+      const {
+        nome, direcao, tipo_medida, parametros, frequencia, meta, projeto_id,
+      } = rascunho.value;
       const limpo = nome.trim();
       if (!limpo || [...limpo].length > NOME_MAX) {
         return { erro: { campo: 'nome', texto: t('erro.nome_habito') } };
@@ -146,10 +165,12 @@ export default {
       const daMeta = lerMeta(meta, direcao);
       if (daMeta.erro) return daMeta;
 
-      const { frequencia: _f, meta: _m, ...base } = original ?? { preset: 'personalizado' };
+      const { frequencia: _f, meta: _m, projeto_id: _p, ...base } = original
+        ?? { preset: 'personalizado' };
       return {
         corpo: {
           ...base, nome: limpo, direcao, tipo_medida, ...lidos, ...daFrequencia, ...daMeta,
+          ...(projeto_id && { projeto_id }),
         },
       };
     }
@@ -201,11 +222,12 @@ export default {
     }
 
     onMounted(abrir);
+    lerProjetos();
 
     return {
       abrir, cancelar, criando, descricaoTravado, direcoes, editou, enviando, enviar, erro,
       erroParametros, falhaLeitura, FREQUENCIAS, grupoDoErro, medida, medidas, NOME_MAX, PERIODOS,
-      raiz, rascunho, t, travado, unidadeMeta, VEZES_MAX,
+      projetos, projetosIlegiveis, raiz, rascunho, t, travado, unidadeMeta, VEZES_MAX,
     };
   },
   template: `
@@ -306,6 +328,22 @@ export default {
           {{ erro.texto }}
         </p>
       </div>
+
+      <div v-if="projetos.length > 0" class="campo">
+        <label for="habito-projeto">{{ t('projeto.titulo') }}</label>
+        <select id="habito-projeto" v-model="rascunho.projeto_id"
+          :aria-invalid="grupoDoErro === 'projeto_id'"
+          :aria-describedby="grupoDoErro === 'projeto_id' ? 'erro-projeto' : null">
+          <option :value="null">{{ t('projeto.nenhum') }}</option>
+          <option v-for="opcao in projetos" :key="opcao.id" :value="opcao.id">
+            {{ opcao.texto }}
+          </option>
+        </select>
+        <p v-if="grupoDoErro === 'projeto_id'" id="erro-projeto" class="mensagem" role="alert">
+          {{ erro.texto }}
+        </p>
+      </div>
+      <p v-if="projetosIlegiveis" class="apoio" role="status">{{ t('projeto.lista_ilegivel') }}</p>
 
       <p v-if="erro && !grupoDoErro" class="mensagem" role="alert">{{ erro.texto }}</p>
       <div class="acoes">

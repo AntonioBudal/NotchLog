@@ -1,4 +1,4 @@
-// router.js — rotas por hash (#/nome e #/habitos/<id>) e regras de acesso.
+// router.js — rotas por hash (#/nome e #/<item>/<id>) e regras de acesso.
 // Tabelas em specs/006-ui-shell-auth-quiz/data-model.md ("Rota" e "Itens de navegação").
 import { ref, watch } from '/vendor/vue.esm-browser.prod.js';
 
@@ -10,9 +10,11 @@ const ITEM_DA_AREA = {
 };
 
 export const rota = ref('');
-export const parametro = ref(null); // id em #/habitos/<id>; null nas demais rotas
+export const parametro = ref(null); // id em #/<item>/<id>; null nas demais rotas
 
-const PAGINA_HABITO = /^habitos\/([0-9a-f]{16})$/;
+// Item de navegação → rota da página de um dos seus elementos.
+const PAGINAS_COM_ID = { habitos: 'habito', projetos: 'projeto' };
+const COM_ID = /^(\w+)\/([0-9a-f]{16})$/;
 
 let sessaoAtual = null;
 
@@ -32,11 +34,12 @@ export function destino(nome, sessao) {
   if (deEntrada) return telaInicial(sessao);
   if (nome === 'quiz') return sessao.config ? 'quiz' : 'hoje';
   // "habitos/<id>" vale onde "habitos" vale; outro texto depois da barra cai na lista.
-  const item = nome.startsWith('habitos/') ? 'habitos' : nome;
-  // Sem configuração legível não se sabe o que está oculto: os hábitos seguem acessíveis por link.
-  const semConfig = sessao.config === null && item === 'habitos';
+  const [antes] = nome.split('/');
+  const item = Object.hasOwn(PAGINAS_COM_ID, antes) ? antes : nome;
+  // Sem configuração legível não se sabe o que está oculto: as áreas seguem acessíveis por link.
+  const semConfig = sessao.config === null && Object.values(ITEM_DA_AREA).includes(item);
   if (!semConfig && !itensNavegacao(sessao.config).includes(item)) return 'hoje';
-  return PAGINA_HABITO.test(nome) ? nome : item;
+  return COM_ID.test(nome) ? nome : item;
 }
 
 function aplicar() {
@@ -44,9 +47,9 @@ function aplicar() {
   const permitida = destino(pedida, sessaoAtual);
   // Correções substituem a entrada do histórico, para não prender o botão voltar.
   if (permitida !== pedida) location.replace(`#/${permitida}`);
-  const id = PAGINA_HABITO.exec(permitida)?.[1] ?? null;
+  const [, item, id = null] = COM_ID.exec(permitida) ?? [];
   parametro.value = id;
-  rota.value = id ? 'habito' : permitida;
+  rota.value = id ? PAGINAS_COM_ID[item] : permitida;
 }
 
 export function irPara(nome, { substituir = false } = {}) {

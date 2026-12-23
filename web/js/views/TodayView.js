@@ -13,6 +13,7 @@ import {
 } from '../dates.js';
 import { areasVisiveis } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
+import { atraso } from '../projects.js';
 import { destino } from '../router.js';
 
 const GRUPOS_DA_AREA = { habitos_criar: ['esperados', 'livres'], habitos_perder: ['perder'] };
@@ -127,8 +128,6 @@ export default {
         enviandoTarefas.delete(id);
       }
     }
-
-    const atraso = (dias) => (dias === 1 ? t('hoje.atraso_um') : t('hoje.atraso', { dias }));
 
     /* ----------------------------------- seções ----------------------------------- */
 

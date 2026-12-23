@@ -10,6 +10,7 @@ import { comUnidade } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
 import { formatarNumero } from '../numbers.js';
 import { usarConsulta } from './consulta.js';
+import { marcasDoEixo } from './eixo.js';
 
 // `espaco`: distância mínima, em pixels, entre as datas do eixo horizontal.
 const AGRUPAMENTOS = [
@@ -31,21 +32,6 @@ const TOPO = 26; // acima da área: a unidade do eixo
 const BASE = 26; // abaixo: as datas
 const MARGEM = 8;
 const ENTRE_PONTOS = 8; // abaixo disso os pontos se tocariam
-
-// De 3 a 5 marcas em passos de 1, 2 ou 5 × 10ⁿ; com passo inteiro mínimo, às vezes só 2.
-function marcasDoEixo({ min, max }, inteiro) {
-  const amplitude = max - min;
-  const cabem = (passo) => Math.floor(amplitude / passo + 1e-9);
-  let base = 10 ** (Math.floor(Math.log10(amplitude)) - 1);
-  if (inteiro) base = Math.max(1, base);
-  let passo = base;
-  for (const fator of [1, 2, 5, 10, 20, 50]) {
-    passo = base * fator;
-    if (cabem(passo) <= 4) break;
-  }
-  return Array.from({ length: cabem(passo) + 1 }, (_, i) =>
-    Number((min + i * passo).toPrecision(12)));
-}
 
 export default {
   props: {

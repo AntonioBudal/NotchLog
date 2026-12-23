@@ -2,36 +2,20 @@
 // O histórico é uma das visualizações de visualizations/index.js; a página só conhece a tabela.
 // Qualquer gravação muda `versao`, e a visualização aberta relê os dados sem perder o período.
 import {
-  computed, nextTick, onBeforeUnmount, onErrorCaptured, ref,
+  computed, nextTick, onBeforeUnmount, ref,
 } from '/vendor/vue.esm-browser.prod.js';
 import {
   api, atualizarConfig, conteudo, desatualizado, mensagemDe, pausa, sessao, t,
 } from '../api.js';
+import ErrorBoundary from '../components/ErrorBoundary.js';
 import HabitForm from '../components/HabitForm.js';
 import { dataLocal, dataValida, observarDia } from '../dates.js';
 import { areaDe, textoFrequencia, textoMeta } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
 import { compativeis, inicial } from '../visualizations/index.js';
 
-// Mantém a falha de uma visualização no lugar dela. A `key` de quem usa a desfaz.
-const Contencao = {
-  setup() {
-    const falhou = ref(false);
-    onErrorCaptured((erro) => {
-      console.error(erro);
-      falhou.value = true;
-      return false;
-    });
-    return { falhou, t };
-  },
-  template: `
-    <p v-if="falhou" class="mensagem" role="alert">{{ t('historico.falha') }}</p>
-    <slot v-else></slot>
-  `,
-};
-
 export default {
-  components: { Contencao, HabitForm },
+  components: { ErrorBoundary, HabitForm },
   props: { id: { type: String, required: true } },
   setup(props) {
     const raiz = ref(null);
@@ -262,10 +246,10 @@ export default {
                 @click="preferir">{{ t('historico.salvar_preferida') }}</button>
             </div>
             <p v-if="erroPreferida" class="mensagem" role="alert">{{ erroPreferida }}</p>
-            <Contencao :key="atual + ' ' + dados.tipo_medida">
+            <ErrorBoundary :key="atual + ' ' + dados.tipo_medida">
               <component :is="aberta.component" :habito="dados" :hoje="hoje" :versao="versao"
                 @gravado="gravado" @desatualizado="gravado"></component>
-            </Contencao>
+            </ErrorBoundary>
           </template>
         </section>
       </template>

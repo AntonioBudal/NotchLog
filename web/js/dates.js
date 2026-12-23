@@ -30,6 +30,11 @@ export function somarDias(texto, n) {
   return dataLocal(data);
 }
 
+// Dias inteiros de `a` até `b`, com sinal. O arredondamento desfaz a hora do horário de verão.
+export function diasEntre(a, b) {
+  return Math.round((paraData(b) - paraData(a)) / 86400000);
+}
+
 // 1 (segunda) a 7 (domingo).
 export function diaDaSemana(texto) {
   return paraData(texto).getDay() || 7;
