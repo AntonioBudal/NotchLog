@@ -807,7 +807,7 @@ static bool habits_id_ok(conn *c, const api_ctx *x, habits_result nf) {
 }
 
 /* Corpo JSON da requisição; NULL → já respondeu 400 invalid_body. */
-static json_value *habits_body(conn *c, const api_ctx *x) {
+static json_value *json_body(conn *c, const api_ctx *x) {
     json_value *v = json_parse(x->body ? x->body : "", x->body_len, NULL, NULL);
     if (v == NULL) send_habits_error(c, HABITS_ERR_INVALID_BODY, NULL);
     return v;
@@ -849,7 +849,7 @@ static void api_habits_list(conn *c, const api_ctx *x) {
 }
 
 static void api_habits_create(conn *c, const api_ctx *x) {
-    json_value *body = habits_body(c, x);
+    json_value *body = json_body(c, x);
     if (body == NULL) return;
     json_value *out = NULL;
     habits_error e = {{0}};
@@ -867,7 +867,7 @@ static void api_habit_get(conn *c, const api_ctx *x) {
 
 static void api_habit_put(conn *c, const api_ctx *x) {
     if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
-    json_value *body = habits_body(c, x);
+    json_value *body = json_body(c, x);
     if (body == NULL) return;
     json_value *out = NULL;
     habits_error e = {{0}};
@@ -898,7 +898,7 @@ static void api_entries_list(conn *c, const api_ctx *x) {
 
 static void api_entry_add(conn *c, const api_ctx *x) {
     if (!habits_id_ok(c, x, HABITS_ERR_HABIT_NOT_FOUND)) return;
-    json_value *body = habits_body(c, x);
+    json_value *body = json_body(c, x);
     if (body == NULL) return;
     json_value *out = NULL;
     habits_error e = {{0}};
@@ -909,7 +909,7 @@ static void api_entry_add(conn *c, const api_ctx *x) {
 
 static void api_entry_put(conn *c, const api_ctx *x) {
     if (!habits_id_ok(c, x, HABITS_ERR_ENTRY_NOT_FOUND)) return;
-    json_value *body = habits_body(c, x);
+    json_value *body = json_body(c, x);
     if (body == NULL) return;
     json_value *out = NULL;
     habits_error e = {{0}};
@@ -984,12 +984,158 @@ static void api_habit_series(conn *c, const api_ctx *x) {
     habits_reply(c, r, out, NULL, 200);
 }
 
+/* ------------------------------------------------------------------------------------ */
+/* Projetos e tarefas (specs/005-projects-tasks/contracts/http-projects.md). Como nos hábitos,
+ * nenhum lock é tomado aqui: projects.c toma storage_user_lock por operação. */
+
+static void send_projects_error(conn *c, projects_result r, const char *campo) {
+    const char *code = projects_result_code(r);
+    int status = projects_result_status(r);
+    if (campo != NULL && campo[0] != '\0') send_error_detail(c, status, code, "campo", campo);
+    else send_error_code(c, status, code, NULL);
+}
+
+/* Envia out com ok_status se r == PROJECTS_OK; senão o erro (out é liberado em qualquer caso). */
+static void projects_reply(conn *c, projects_result r, json_value *out, const projects_error *e,
+                           int ok_status) {
+    if (r == PROJECTS_OK) {
+        send_json(c, ok_status, out);
+        return;
+    }
+    json_free(out);
+    send_projects_error(c, r, e != NULL ? e->campo : NULL);
+}
+
+/* `:id` com formato de ID? Senão responde 404 com nf e devolve false. */
+static bool projects_id_ok(conn *c, const api_ctx *x, projects_result nf) {
+    if (x->id != NULL && storage_valid_id(x->id)) return true;
+    send_projects_error(c, nf, NULL);
+    return false;
+}
+
+static void api_projects_list(conn *c, const api_ctx *x) {
+    json_value *out = NULL;
+    projects_result r = projects_list(c->s->cfg.projects, x->user->id, &out);
+    projects_reply(c, r, out, NULL, 200);
+}
+
+static void api_projects_create(conn *c, const api_ctx *x) {
+    json_value *body = json_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    projects_error e = {{0}};
+    projects_result r = projects_create(c->s->cfg.projects, x->user->id, body, &out, &e);
+    json_free(body);
+    projects_reply(c, r, out, &e, 201);
+}
+
+/* Projeto e tarefas de projects.c, hábitos vinculados de habits.c: duas leituras (research R3 da
+ * 005), sem corpo parcial se uma falhar. */
+static void api_project_get(conn *c, const api_ctx *x) {
+    if (!projects_id_ok(c, x, PROJECTS_ERR_PROJECT_NOT_FOUND)) return;
+    json_value *out = NULL;
+    projects_result r = projects_get(c->s->cfg.projects, x->user->id, x->id, &out);
+    if (r != PROJECTS_OK) {
+        projects_reply(c, r, out, NULL, 200);
+        return;
+    }
+    json_value *vinculados = NULL;
+    habits_result hr = habits_linked(c->s->cfg.habits, x->user->id, x->id, &vinculados);
+    if (hr == HABITS_OK) json_object_put(&out, "habitos", vinculados);
+    habits_reply(c, hr, out, NULL, 200);
+}
+
+static void api_project_put(conn *c, const api_ctx *x) {
+    if (!projects_id_ok(c, x, PROJECTS_ERR_PROJECT_NOT_FOUND)) return;
+    json_value *body = json_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    projects_error e = {{0}};
+    projects_result r = projects_update(c->s->cfg.projects, x->user->id, x->id, body, &out, &e);
+    json_free(body);
+    projects_reply(c, r, out, &e, 200);
+}
+
+/* Valor do filtro `status` da query como task_status, ou −1. */
+static int task_status_from(const char *v) {
+    static const char *const names[] = {
+        [TASK_ABERTA] = "aberta", [TASK_CONCLUIDA] = "concluida", [TASK_DESCARTADA] = "descartada"};
+    for (int i = 0; i < 3; i++)
+        if (strcmp(v, names[i]) == 0) return i;
+    return -1;
+}
+
+static void api_tasks_list(conn *c, const api_ctx *x) {
+    char pid[64], un[8], st[16];
+    int hp = query_param(c, x, "project_id", pid, sizeof pid);
+    if (hp < 0) return;
+    int hu = query_param(c, x, "unassigned", un, sizeof un);
+    if (hu < 0) return;
+    int hs = query_param(c, x, "status", st, sizeof st);
+    if (hs < 0) return;
+    int status = hs == 1 ? task_status_from(st) : 0;
+    const char *bad = NULL;
+    if (hp == 1 && !storage_valid_id(pid)) bad = "project_id";
+    else if (hu == 1 && (hp == 1 || strcmp(un, "1") != 0)) bad = "unassigned";
+    else if (status < 0) bad = "status";
+    if (bad != NULL) {
+        send_projects_error(c, PROJECTS_ERR_INVALID_QUERY, bad);
+        return;
+    }
+    task_status wanted = (task_status)status;
+    tasks_filter f = {.projeto_id = hp == 1 ? pid : NULL,
+                      .avulsas = hu == 1,
+                      .status = hs == 1 ? &wanted : NULL};
+    json_value *out = NULL;
+    projects_result r = tasks_list(c->s->cfg.projects, x->user->id, &f, &out);
+    projects_reply(c, r, out, NULL, 200);
+}
+
+static void api_tasks_create(conn *c, const api_ctx *x) {
+    json_value *body = json_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    projects_error e = {{0}};
+    projects_result r = tasks_create(c->s->cfg.projects, x->user->id, body, &out, &e);
+    json_free(body);
+    projects_reply(c, r, out, &e, 201);
+}
+
+static void api_task_put(conn *c, const api_ctx *x) {
+    if (!projects_id_ok(c, x, PROJECTS_ERR_TASK_NOT_FOUND)) return;
+    json_value *body = json_body(c, x);
+    if (body == NULL) return;
+    json_value *out = NULL;
+    projects_error e = {{0}};
+    projects_result r = tasks_update(c->s->cfg.projects, x->user->id, x->id, body, &out, &e);
+    json_free(body);
+    projects_reply(c, r, out, &e, 200);
+}
+
+static void api_project_history(conn *c, const api_ctx *x) {
+    if (!projects_id_ok(c, x, PROJECTS_ERR_PROJECT_NOT_FOUND)) return;
+    cal_day date;
+    if (query_date(c, x, "date", true, &date) < 0) return;
+    json_value *out = NULL;
+    projects_result r = projects_history(c->s->cfg.projects, x->user->id, x->id, date, &out);
+    projects_reply(c, r, out, NULL, 200);
+}
+
+/* Hábitos e tarefas do dia: duas leituras, cada uma consistente em si (research R3 da 005). Se uma
+ * falhar, a resposta é o erro dela, sem corpo parcial. */
 static void api_today(conn *c, const api_ctx *x) {
     cal_day date;
     if (query_date(c, x, "date", true, &date) < 0) return;
     json_value *out = NULL;
     habits_result r = habits_today(c->s->cfg.habits, x->user->id, date, &out);
-    habits_reply(c, r, out, NULL, 200);
+    if (r != HABITS_OK) {
+        habits_reply(c, r, out, NULL, 200);
+        return;
+    }
+    json_value *tarefas = NULL;
+    projects_result pr = projects_today(c->s->cfg.projects, x->user->id, date, &tarefas);
+    if (pr == PROJECTS_OK) json_object_put(&out, "tarefas", tarefas);
+    projects_reply(c, pr, out, NULL, 200);
 }
 
 typedef enum {
@@ -998,7 +1144,8 @@ typedef enum {
     NEEDS_AUTH_AND_STORAGE,
     NEEDS_CONTENT, /* só cfg.content */
     NEEDS_ALL,     /* cfg.content + cfg.auth + cfg.storage */
-    NEEDS_HABITS   /* cfg.auth + cfg.habits */
+    NEEDS_HABITS,  /* cfg.auth + cfg.habits */
+    NEEDS_PROJECTS /* cfg.auth + cfg.habits + cfg.projects */
 } route_needs;
 
 typedef struct {
@@ -1036,7 +1183,15 @@ static const api_route api_routes[] = {
     {"/api/habits/:id/series", "GET", NEEDS_HABITS, true, false, api_habit_series},
     {"/api/entries/:id", "PUT", NEEDS_HABITS, true, false, api_entry_put},
     {"/api/entries/:id", "DELETE", NEEDS_HABITS, true, false, api_entry_delete},
-    {"/api/today", "GET", NEEDS_HABITS, true, false, api_today},
+    {"/api/projects", "GET", NEEDS_PROJECTS, true, false, api_projects_list},
+    {"/api/projects", "POST", NEEDS_PROJECTS, true, false, api_projects_create},
+    {"/api/projects/:id", "GET", NEEDS_PROJECTS, true, false, api_project_get},
+    {"/api/projects/:id", "PUT", NEEDS_PROJECTS, true, false, api_project_put},
+    {"/api/projects/:id/history", "GET", NEEDS_PROJECTS, true, false, api_project_history},
+    {"/api/tasks", "GET", NEEDS_PROJECTS, true, false, api_tasks_list},
+    {"/api/tasks", "POST", NEEDS_PROJECTS, true, false, api_tasks_create},
+    {"/api/tasks/:id", "PUT", NEEDS_PROJECTS, true, false, api_task_put},
+    {"/api/today", "GET", NEEDS_PROJECTS, true, false, api_today},
 #ifdef NOTCHLOG_TEST_HOOKS
     {"/api/_test/whoami-write", "POST", NEEDS_AUTH_AND_STORAGE, true, false,
      api_test_whoami_write},
@@ -1054,6 +1209,8 @@ static bool route_available(const server *s, const api_route *r) {
     case NEEDS_ALL:
         return s->cfg.content != NULL && s->cfg.auth != NULL && s->cfg.storage != NULL;
     case NEEDS_HABITS: return s->cfg.auth != NULL && s->cfg.habits != NULL;
+    case NEEDS_PROJECTS:
+        return s->cfg.auth != NULL && s->cfg.habits != NULL && s->cfg.projects != NULL;
     default: return true;
     }
 }

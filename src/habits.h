@@ -13,8 +13,8 @@
  *
  * Threads e locks: todas as funções podem ser chamadas em paralelo. Cada uma toma e solta
  * storage_user_lock(uid); o chamador NÃO pode segurá-lo. Há um mutex próprio, `habits_reg`, que
- * protege só a lista de estados e é sempre folha. Ordem:
- *   index (auth) → registro de usuários (storage) → user[id] → habits_reg.
+ * protege só a lista de estados e é sempre folha, nunca tomado junto do de projects.h. Ordem:
+ *   index (auth) → registro de usuários (storage) → user[id] → {habits_reg | projects_reg}.
  * `*out` é independente do estado: pode ser serializado e enviado sem lock.
  */
 #ifndef NOTCHLOG_HABITS_H
@@ -25,6 +25,7 @@
 #include "calendar_math.h"
 #include "json.h"
 #include "measures.h"
+#include "projects.h"
 #include "storage.h"
 
 typedef struct habits habits; /* opaco */
@@ -67,6 +68,7 @@ typedef enum {
     /* 500 */
     HABITS_ERR_HABITS_UNREADABLE,
     HABITS_ERR_ENTRIES_UNREADABLE,
+    HABITS_ERR_PROJECTS_UNREADABLE, /* projetos.json, ao validar projeto_id */
     HABITS_ERR_INTERNAL
 } habits_result;
 
@@ -76,9 +78,10 @@ typedef struct {
     char campo[128];
 } habits_error;
 
-/* Cria o módulo sobre st, que não é copiado e deve viver até habits_close. Não toca no disco.
- * clock NULL = CLOCK_REALTIME. 0 e *out (posse do chamador → habits_close), ou −1 com errno. */
-int habits_open(storage *st, habits_clock clock, void *ctx, habits **out);
+/* Cria o módulo sobre st e p (que valida projeto_id), obrigatórios: NULL → EINVAL. Não são copiados
+ * e devem viver até habits_close. Não toca no disco. clock NULL = CLOCK_REALTIME. 0 e *out (posse do
+ * chamador → habits_close), ou −1 com errno. */
+int habits_open(storage *st, projects *p, habits_clock clock, void *ctx, habits **out);
 
 /* Libera tudo. NULL é ignorado. Nenhuma outra thread pode estar usando h. */
 void habits_close(habits *h);
@@ -94,10 +97,17 @@ int habits_result_status(habits_result r);
 /* {"v":1,"habitos":[…]}, com arquivados, em ordem de criação. Não cria arquivos. */
 habits_result habits_list(habits *h, const char *uid, json_value **out);
 
+/* Array (não um corpo completo) com os hábitos vinculados a pid, com arquivados, em ordem de criação.
+ * Não verifica se o projeto existe: pid desconhecido ou malformado → array vazio. */
+habits_result habits_linked(habits *h, const char *uid, const char *pid, json_value **out);
+
 /* {"v":1,"habito":{…}}. */
 habits_result habits_get(habits *h, const char *uid, const char *hid, json_value **out);
 
-/* Cria um hábito com a definição em body (`id` e `arquivado` são ignorados). e pode ser NULL. */
+/* Cria um hábito com a definição em body (`id` e `arquivado` são ignorados). e pode ser NULL.
+ * Aqui e em habits_update, `projeto_id` precisa ser de projeto existente do usuário, em qualquer
+ * status (INVALID_PROJECT); a verificação e a gravação são uma operação só. Hábitos já gravados com
+ * projeto inexistente continuam legíveis. */
 habits_result habits_create(habits *h, const char *uid, const json_value *body, json_value **out,
                             habits_error *e);
 

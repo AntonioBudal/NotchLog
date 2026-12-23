@@ -111,7 +111,9 @@ data/                  0700
     └── <id>/          0700  pasta isolada de cada usuário
         ├── config.json        configuração (003)
         ├── habitos.json       hábitos (004)
-        └── registros.log      registros de hábitos, JSONL (004)
+        ├── registros.log      registros de hábitos, JSONL (004)
+        ├── projetos.json      projetos (005)
+        └── tarefas.log        eventos de tarefas, JSONL (005)
 ```
 
 Tudo é texto UTF-8 legível com `"v":1`. Documentos JSON são gravados de forma atômica
@@ -191,7 +193,8 @@ Contrato completo em
 ## Hábitos e registros
 
 Cada hábito tem nome, direção (`criar` ou `perder`), tipo de medida, parâmetros do tipo,
-frequência (só em `criar`), meta opcional, `projeto_id` opcional e `arquivado`. Cada
+frequência (só em `criar`), meta opcional, `projeto_id` opcional (de um projeto existente do
+usuário, ver "Projetos e tarefas") e `arquivado`. Cada
 registro guarda a data a que se refere (até amanhã, UTC), o momento em que foi feito, o valor
 e uma nota opcional. O usuário vem sempre da sessão.
 
@@ -217,7 +220,7 @@ juízo de valor.
 | `PUT`/`DELETE /api/entries/:id` | Edita data, valor e nota / exclui (`204`, exige `Content-Type: application/json`) |
 | `GET /api/habits/:id/calendar?from=&to=[&ref=]` | Valor de cada dia com registro (até 366 dias); em `perder`, dias desde a última ocorrência |
 | `GET /api/habits/:id/series?bucket=week\|month&from=&to=[&field=&op=&item=]` | Um ponto por semana ISO ou mês (até 3660 dias) |
-| `GET /api/today?date=AAAA-MM-DD` | O dia em `esperados`, `livres` e `perder`, com contagem do período e acumulado da meta |
+| `GET /api/today?date=AAAA-MM-DD` | O dia em `esperados`, `livres` e `perder`, com contagem do período e acumulado da meta, e em `tarefas` |
 
 Erros 400 de validação trazem `campo`. Contrato completo em
 [specs/004-habits-measures/contracts/http-habits.md](specs/004-habits-measures/contracts/http-habits.md).
@@ -245,6 +248,44 @@ cortada por queda, ignorada na leitura e descartada antes do próximo acréscimo
 
 `habits.c` não tem `if` por tipo: o novo tipo passa a valer em todas as rotas. O Makefile
 pega o arquivo novo sozinho.
+
+## Projetos e tarefas
+
+Um projeto tem nome, escopo (texto livre), início, prazo e status (`ativo`, `concluido` ou
+`abandonado`). Uma tarefa tem título, data prevista opcional, status (`aberta`, `concluida` ou
+`descartada`) e pertence a um projeto ou é avulsa. Nada é excluído: projetos são abandonados e
+tarefas, descartadas. As respostas trazem contagens e dias com sinal, sem percentual, previsão
+nem juízo.
+
+| Rota | Efeito |
+|---|---|
+| `GET`/`POST /api/projects` | Lista (todos os status, em ordem de criação) / cria (`ativo`) |
+| `GET`/`PUT /api/projects/:id` | Projeto com contagem de tarefas e hábitos vinculados / substitui a definição inteira (`status` obrigatório) |
+| `GET /api/projects/:id/history?date=AAAA-MM-DD` | Situação do escopo no dia: dias desde o início e até o prazo, tarefas concluídas e total, e a série com um ponto por dia em que algo mudou |
+| `GET`/`POST /api/tasks` | Lista (`?project_id=` ou `?unassigned=1`, e `?status=`) / cria (`aberta`) |
+| `PUT /api/tasks/:id` | Edita, move, conclui, descarta ou reabre; exige todos os campos, inclusive `data_evento` |
+
+- `data_evento` é o dia em que a mudança aconteceu: pode ser passado (anotação retroativa) e vai
+  até amanhã (UTC). Mudanças de status ou de projeto não podem ser anteriores à última da mesma
+  tarefa (`400 invalid_date`). Um `PUT` que não muda nada responde 200 e não grava.
+- Tarefas descartadas não entram no total. A série é recalculada a partir das datas dos eventos.
+- Em `GET /api/today`, `tarefas` traz as abertas com data prevista até o dia, com `projeto_nome` e
+  `dias_atraso`; as de projetos concluídos ou abandonados ficam de fora.
+
+Contrato completo em
+[specs/005-projects-tasks/contracts/http-projects.md](specs/005-projects-tasks/contracts/http-projects.md).
+
+Arquivos por usuário (formatos em
+[specs/005-projects-tasks/contracts/files.md](specs/005-projects-tasks/contracts/files.md)):
+
+- `projetos.json`: documento atômico com os projetos em ordem de criação; até 1024 projetos e
+  1 MiB.
+- `tarefas.log`: JSONL só de acréscimo, um evento por linha (`criar`, `editar`, `concluir`,
+  `reabrir`, `descartar` ou `mover`) com a tarefa inteira depois da mudança e `fsync` antes de
+  responder; até 10.000 tarefas.
+
+Um arquivo danificado ou de versão futura gera `500 projects_unreadable` ou `tasks_unreadable`,
+com aviso no log do servidor, e nunca é reescrito; vale a mesma exceção da última linha cortada.
 
 ## Testar
 
@@ -287,6 +328,9 @@ TSan do gcc 13 aborta com `unexpected memory mapping` em kernels com ASLR de alt
 | `src/calendar_math.h`, `src/calendar_math.c` | Datas civis sem fuso (dias desde 1970), semana ISO, mês, momento UTC |
 | `src/measures.h`, `src/measures.c`, `src/measure_*.c` | Interface dos tipos de medida, utilitários numéricos e de texto, e um arquivo por tipo |
 | `src/habits.h`, `src/habits.c` | Hábitos e registros: validação, estado em memória por usuário, `habitos.json`, `registros.log`, travamento, calendário, série e Hoje |
+| `src/projects.h`, `src/projects.c` | Projetos e tarefas: validação, estado em memória por usuário, `projetos.json`, `tarefas.log`, releitura, tarefas de Hoje e histórico |
+| `src/scope.h`, `src/scope.c` | Série de escopo de um projeto (cálculo puro sobre as transições das tarefas) |
+| `src/domain_util.h`, `src/domain_util.c` | Auxiliares comuns a hábitos e projetos: JSON, IDs, texto de várias linhas, relógio |
 | `src/cli.h`, `src/cli.c` | Subcomando `user-add` |
 | `src/main.c` | Linha de comando e sinais |
 | `tests/harness.h`, `tests/test_main.c` | Mini-harness (`CHECK*`) e runner com a lista de suites |
@@ -294,7 +338,8 @@ TSan do gcc 13 aborta com `unexpected memory mapping` em kernels com ASLR de alt
 | `tests/auth_fixture.*` | storage + auth (+ conteúdo) temporários com Argon2i barato e relógio falso |
 | `tests/content_fixture.*` | `content/` mínimo e válido em `tmp/`, com troca de arquivos para variantes inválidas |
 | `tests/habits_fixture.*` | storage + auth + habits em `tmp/` com relógio falso, atalhos em JSON, comparação memória × disco e servidor com duas contas |
-| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, conteúdo, quiz, configuração, datas, tipos de medida, hábitos (domínio, API, releitura, visões, concorrência), concorrência |
+| `tests/projects_fixture.*` | Atalhos de projetos e tarefas sobre `habits_fixture`, eventos de `tarefas.log` e comparação memória × disco |
+| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, conteúdo, quiz, configuração, datas, tipos de medida, hábitos (domínio, API, releitura, visões, concorrência), projetos e tarefas (domínio, API, releitura e danos, série de escopo, isolamento, concorrência), concorrência |
 | `content/` | Conteúdo editável: textos, temas, presets, quiz e regras |
 | `web/` | Interface (por enquanto, uma página placeholder) |
 | `third_party/` | Monocypher e Vue vendorizados (somente leitura) |
@@ -307,5 +352,6 @@ os valores de retorno.
 Os roteiros manuais (curl, navegador, opções inválidas, contas) estão em
 [specs/001-http-json-core/quickstart.md](specs/001-http-json-core/quickstart.md),
 [specs/002-storage-auth/quickstart.md](specs/002-storage-auth/quickstart.md) ,
-[specs/003-content-quiz-config/quickstart.md](specs/003-content-quiz-config/quickstart.md) e
-[specs/004-habits-measures/quickstart.md](specs/004-habits-measures/quickstart.md).
+[specs/003-content-quiz-config/quickstart.md](specs/003-content-quiz-config/quickstart.md),
+[specs/004-habits-measures/quickstart.md](specs/004-habits-measures/quickstart.md) e
+[specs/005-projects-tasks/quickstart.md](specs/005-projects-tasks/quickstart.md).

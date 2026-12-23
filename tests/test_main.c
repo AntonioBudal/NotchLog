@@ -122,6 +122,7 @@ SUITE(http_query);
 SUITE(calendar_math);
 SUITE(measures_validate);
 SUITE(measures_aggregate);
+SUITE(domain_util);
 SUITE(habits_crud);
 SUITE(habits_api_crud);
 SUITE(habits_entries);
@@ -138,6 +139,21 @@ SUITE(habits_api_series);
 SUITE(habits_concurrency);
 SUITE(habits_random);
 SUITE(habits_api_isolation);
+SUITE(projects_crud);
+SUITE(projects_api);
+SUITE(tasks_crud);
+SUITE(tasks_replay);
+SUITE(tasks_api);
+SUITE(today_tasks);
+SUITE(today_api);
+SUITE(scope_series);
+SUITE(projects_history);
+SUITE(history_api);
+SUITE(projects_habits);
+SUITE(project_detail_api);
+SUITE(tasks_damage);
+SUITE(projects_concurrency);
+SUITE(projects_api_isolation);
 
 static const struct {
     const char *name;
@@ -189,6 +205,7 @@ static const struct {
     {"calendar_math", suite_calendar_math},
     {"measures_validate", suite_measures_validate},
     {"measures_aggregate", suite_measures_aggregate},
+    {"domain_util", suite_domain_util},
     {"habits_crud", suite_habits_crud},
     {"habits_api_crud", suite_habits_api_crud},
     {"habits_entries", suite_habits_entries},
@@ -205,6 +222,21 @@ static const struct {
     {"habits_concurrency", suite_habits_concurrency},
     {"habits_random", suite_habits_random},
     {"habits_api_isolation", suite_habits_api_isolation},
+    {"projects_crud", suite_projects_crud},
+    {"projects_api", suite_projects_api},
+    {"tasks_crud", suite_tasks_crud},
+    {"tasks_replay", suite_tasks_replay},
+    {"tasks_api", suite_tasks_api},
+    {"today_tasks", suite_today_tasks},
+    {"today_api", suite_today_api},
+    {"scope_series", suite_scope_series},
+    {"projects_history", suite_projects_history},
+    {"history_api", suite_history_api},
+    {"projects_habits", suite_projects_habits},
+    {"project_detail_api", suite_project_detail_api},
+    {"tasks_damage", suite_tasks_damage},
+    {"projects_concurrency", suite_projects_concurrency},
+    {"projects_api_isolation", suite_projects_api_isolation},
 };
 
 static double now_ms(void) {

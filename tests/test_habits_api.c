@@ -645,7 +645,7 @@ SUITE(habits_api_isolation) {
     /* Hoje de bia não mostra nada de ana. */
     char *b = NULL;
     CHECK_INT_EQ(call(&e, bia, "GET", "/api/today?date=2026-12-20", NULL, NULL, &b), 200);
-    CHECK_STR_EQ(b, "{\"v\":1,\"data\":\"2026-12-20\",\"esperados\":[],\"livres\":[],\"perder\":[]}");
+    CHECK_STR_EQ(b, "{\"v\":1,\"data\":\"2026-12-20\",\"esperados\":[],\"livres\":[],\"perder\":[],\"tarefas\":[]}");
     free(b);
     variantes++;
 

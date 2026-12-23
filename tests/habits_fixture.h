@@ -1,6 +1,6 @@
 /*
  * habits_fixture.h — ambiente de testes de hábitos: storage (com log em memória) + auth barato +
- * habits numa pasta de dados temporária em tmp/, relógio falso ajustável, atalhos a partir de
+ * projects + habits numa pasta de dados temporária em tmp/, relógio falso ajustável, atalhos a partir de
  * texto JSON, comparação de respostas antes e depois de habits_test_forget (FR-020),
  * manipulação direta de habitos.json/registros.log e, opcionalmente, o servidor real com duas
  * contas (ana e bia) já logadas.
@@ -30,6 +30,7 @@
 
 typedef struct {
     af_env env;              /* storage (env.st) e auth (env.a) */
+    projects *p;
     habits *h;
     _Atomic int64_t now_ms;  /* relógio falso; começa em 2026-12-20T12:00:00Z */
     FILE *log;               /* log do storage, em memória */
@@ -43,11 +44,11 @@ typedef struct {
     char ana_cookie[128], bia_cookie[128];
 } hf_env;
 
-/* Abre storage + auth + habits. 0 ou −1 (mensagem em stderr). */
+/* Abre storage + auth + projects + habits. 0 ou −1 (mensagem em stderr). */
 int hf_open(hf_env *e);
 
-/* Cria as contas ana e bia, sobe o servidor (porta efêmera, cfg.habits = e->h) e faz login das
- * duas. 0 ou −1. */
+/* Cria as contas ana e bia, sobe o servidor (porta efêmera, cfg.habits = e->h e cfg.projects =
+ * e->p) e faz login das duas. 0 ou −1. */
 int hf_serve(hf_env *e);
 
 /* Para o servidor (se houver), fecha tudo e apaga a pasta. */

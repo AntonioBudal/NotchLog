@@ -19,7 +19,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+
+#include "domain_util.h"
 
 #define DOC_NAME "habitos.json"
 #define LOG_NAME "registros.log"
@@ -85,6 +86,7 @@ typedef struct user_state {
 
 struct habits {
     storage *st;
+    projects *p;
     habits_clock clock;
     void *ctx;
     pthread_mutex_t reg; /* habits_reg: protege só `users`; sempre folha */
@@ -123,6 +125,7 @@ static const struct {
     [HABITS_ERR_LIMIT_REACHED] = {"limit_reached", 409},
     [HABITS_ERR_HABITS_UNREADABLE] = {"habits_unreadable", 500},
     [HABITS_ERR_ENTRIES_UNREADABLE] = {"entries_unreadable", 500},
+    [HABITS_ERR_PROJECTS_UNREADABLE] = {"projects_unreadable", 500},
     [HABITS_ERR_INTERNAL] = {"internal", 500},
 };
 
@@ -163,55 +166,6 @@ static void warn(habits *h, const char *uid, const char *fmt, ...) {
 }
 
 /* ------------------------------------------------------------------------------------ */
-/* Utilitários de JSON                                                                   */
-
-static json_value *str(const char *s) { return json_new_string(s, strlen(s)); }
-
-/* Valor da chave com null tratado como ausente. */
-static const json_value *opt(const json_value *o, const char *key) {
-    const json_value *v = json_object_get(o, key);
-    return v != NULL && json_type_of(v) == JSON_NULL ? NULL : v;
-}
-
-static bool is_text(const json_value *v, const char *s) {
-    size_t n;
-    const char *p = json_string(v, &n);
-    return p != NULL && n == strlen(s) && memcmp(p, s, n) == 0;
-}
-
-/* Copia para out um ID de 16 hex minúsculos; false se v não for um. */
-static bool get_id(const json_value *v, char out[ID_LEN + 1]) {
-    size_t n;
-    const char *s = json_string(v, &n);
-    if (s == NULL || n != ID_LEN || !storage_valid_id(s)) return false;
-    memcpy(out, s, ID_LEN + 1);
-    return true;
-}
-
-static uint64_t id_key(const char *id) {
-    uint64_t k = 0;
-    for (int i = 0; i < ID_LEN; i++) {
-        char c = id[i];
-        k = k << 4 | (uint64_t)(c <= '9' ? c - '0' : c - 'a' + 10);
-    }
-    return k;
-}
-
-static json_value *date_json(cal_day d) {
-    char buf[CAL_DATE_LEN + 1];
-    cal_format(d, buf);
-    return json_new_string(buf, CAL_DATE_LEN);
-}
-
-/* {"v":1,"<key>":val}; val é consumido. */
-static json_value *wrap(const char *key, json_value *val) {
-    json_value *o = json_new_object();
-    json_object_put(&o, "v", json_new_number(1));
-    json_object_put(&o, key, val);
-    return o;
-}
-
-/* ------------------------------------------------------------------------------------ */
 /* Definição de hábito: corpo ↔ struct                                                   */
 
 static void def_free(habit_def *d) {
@@ -227,7 +181,7 @@ static habits_result parse_freq(const json_value *f, habit_def *d, habits_error 
     const json_value *tipo = json_object_get(f, "tipo");
     d->freq = FREQ_NONE;
     for (int k = FREQ_DIARIA; k <= FREQ_LIVRE; k++)
-        if (is_text(tipo, freq_names[k])) d->freq = (freq_kind)k;
+        if (du_is_text(tipo, freq_names[k])) d->freq = (freq_kind)k;
     if (d->freq == FREQ_NONE) return fail(e, R, "frequencia.tipo");
     if (d->freq == FREQ_DIAS_FIXOS) {
         const json_value *dias = json_object_get(f, "dias");
@@ -255,11 +209,11 @@ static habits_result parse_goal(const json_value *m, habit_def *d, habits_error 
     const json_value *v = json_object_get(m, "valor");
     double x = v != NULL && json_type_of(v) == JSON_NUMBER ? json_number(v) : -1;
     if (!(x <= GOAL_MAX && (d->perder ? x >= 0 : x > 0))) return fail(e, R, "meta.valor");
-    const json_value *p = opt(m, "periodo");
+    const json_value *p = du_opt(m, "periodo");
     d->meta_periodo = CAL_DAY_P;
     if (p != NULL) {
         int k = 0;
-        while (k < 3 && !is_text(p, period_names[k])) k++;
+        while (k < 3 && !du_is_text(p, period_names[k])) k++;
         if (k == 3) return fail(e, R, "meta.periodo");
         d->meta_periodo = (cal_period)k;
     }
@@ -293,8 +247,8 @@ static habits_result parse_def(const json_value *b, bool need_arquivado, habit_d
         goto bad;
     }
     const json_value *dir = json_object_get(b, "direcao");
-    d->perder = is_text(dir, "perder");
-    if (!d->perder && !is_text(dir, "criar")) {
+    d->perder = du_is_text(dir, "perder");
+    if (!d->perder && !du_is_text(dir, "criar")) {
         r = fail(e, HABITS_ERR_INVALID_DIRECTION, "direcao");
         goto bad;
     }
@@ -317,7 +271,7 @@ static habits_result parse_def(const json_value *b, bool need_arquivado, habit_d
                                 : fail_sub(e, HABITS_ERR_INVALID_PARAMS, "parametros", me.campo);
         goto bad;
     }
-    const json_value *f = opt(b, "frequencia");
+    const json_value *f = du_opt(b, "frequencia");
     if (d->perder) {
         if (f != NULL) {
             r = fail(e, HABITS_ERR_INVALID_FREQUENCY, "frequencia");
@@ -326,14 +280,14 @@ static habits_result parse_def(const json_value *b, bool need_arquivado, habit_d
     } else if ((r = parse_freq(f, d, e)) != HABITS_OK) {
         goto bad;
     }
-    if ((r = parse_goal(opt(b, "meta"), d, e)) != HABITS_OK) goto bad;
-    const json_value *proj = opt(b, "projeto_id");
-    if (proj != NULL && !get_id(proj, d->projeto)) {
+    if ((r = parse_goal(du_opt(b, "meta"), d, e)) != HABITS_OK) goto bad;
+    const json_value *proj = du_opt(b, "projeto_id");
+    if (proj != NULL && !du_get_id(proj, d->projeto)) {
         r = fail(e, HABITS_ERR_INVALID_PROJECT, "projeto_id");
         goto bad;
     }
     const json_value *preset = json_object_get(b, "preset");
-    if (preset != NULL && !is_text(preset, "personalizado")) {
+    if (preset != NULL && !du_is_text(preset, "personalizado")) {
         r = fail(e, HABITS_ERR_INVALID_PRESET, "preset");
         goto bad;
     }
@@ -347,14 +301,14 @@ bad:
 /* Hábito no formato de files.md. NULL sem memória. */
 static json_value *habit_json(const char *id, const habit_def *d) {
     json_value *o = json_new_object();
-    json_object_put(&o, "id", str(id));
+    json_object_put(&o, "id", du_str(id));
     json_object_put(&o, "nome", json_clone(d->nome));
-    json_object_put(&o, "direcao", str(d->perder ? "perder" : "criar"));
-    json_object_put(&o, "tipo_medida", str(d->tipo->nome));
+    json_object_put(&o, "direcao", du_str(d->perder ? "perder" : "criar"));
+    json_object_put(&o, "tipo_medida", du_str(d->tipo->nome));
     json_object_put(&o, "parametros", json_clone(d->params));
     if (d->freq != FREQ_NONE) {
         json_value *f = json_new_object();
-        json_object_put(&f, "tipo", str(freq_names[d->freq]));
+        json_object_put(&f, "tipo", du_str(freq_names[d->freq]));
         if (d->freq == FREQ_DIAS_FIXOS) {
             json_value *a = json_new_array();
             for (int k = 1; k <= 7; k++)
@@ -368,11 +322,11 @@ static json_value *habit_json(const char *id, const habit_def *d) {
     if (d->tem_meta) {
         json_value *m = json_new_object();
         json_object_put(&m, "valor", json_new_number(d->meta));
-        json_object_put(&m, "periodo", str(period_names[d->meta_periodo]));
+        json_object_put(&m, "periodo", du_str(period_names[d->meta_periodo]));
         json_object_put(&o, "meta", m);
     }
-    if (d->projeto[0]) json_object_put(&o, "projeto_id", str(d->projeto));
-    json_object_put(&o, "preset", str("personalizado"));
+    if (d->projeto[0]) json_object_put(&o, "projeto_id", du_str(d->projeto));
+    json_object_put(&o, "preset", du_str("personalizado"));
     json_object_put(&o, "arquivado", json_new_bool(d->arquivado));
     return o;
 }
@@ -428,8 +382,8 @@ static habits_result parse_entry_body(habits *h, const json_value *b, entry_in *
     if (data == NULL) return fail(e, HABITS_ERR_INVALID_BODY, "data");
     in->valor_in = json_object_get(b, "valor");
     if (in->valor_in == NULL) return fail(e, HABITS_ERR_INVALID_BODY, "valor");
-    const json_value *hid = opt(b, "habito_id");
-    if (hid != NULL && !get_id(hid, in->habito)) return fail(e, HABITS_ERR_INVALID_BODY, "habito_id");
+    const json_value *hid = du_opt(b, "habito_id");
+    if (hid != NULL && !du_get_id(hid, in->habito)) return fail(e, HABITS_ERR_INVALID_BODY, "habito_id");
     size_t dl;
     const char *ds = json_string(data, &dl);
     int64_t now = h->clock(h->ctx);
@@ -444,10 +398,10 @@ static habits_result parse_entry_body(habits *h, const json_value *b, entry_in *
 
 static json_value *entry_json(const user_state *s, const entry *en) {
     json_value *o = json_new_object();
-    json_object_put(&o, "id", str(en->id));
-    json_object_put(&o, "habito_id", str(s->hs[en->habit].id));
-    json_object_put(&o, "data", date_json(en->data));
-    json_object_put(&o, "momento_do_registro", str(en->momento));
+    json_object_put(&o, "id", du_str(en->id));
+    json_object_put(&o, "habito_id", du_str(s->hs[en->habit].id));
+    json_object_put(&o, "data", du_date_json(en->data));
+    json_object_put(&o, "momento_do_registro", du_str(en->momento));
     json_object_put(&o, "valor", json_clone(en->valor));
     if (en->nota != NULL) json_object_put(&o, "nota", json_new_string(en->nota, en->nota_len));
     return o;
@@ -602,7 +556,7 @@ static habits_result load_habits(habits *h, user_state *s) {
         const json_value *it = json_array_get(arr, i);
         habit *hb = &s->hs[i];
         habits_error e = {""};
-        if (!get_id(json_object_get(it, "id"), hb->id) || find_habit(s, hb->id) != NULL) {
+        if (!du_get_id(json_object_get(it, "id"), hb->id) || find_habit(s, hb->id) != NULL) {
             snprintf(why, sizeof why, "hábito %zu: id ausente, malformado ou repetido", i);
             r = HABITS_ERR_HABITS_UNREADABLE;
             break;
@@ -645,9 +599,9 @@ static int read_stored(replay_ctx *rc, const json_value *reg, entry_in *in, size
     *valor = NULL;
     memset(in, 0, sizeof *in);
     rc->why = "registro malformado";
-    if (reg == NULL || json_type_of(reg) != JSON_OBJECT || !get_id(json_object_get(reg, "id"), in->id))
+    if (reg == NULL || json_type_of(reg) != JSON_OBJECT || !du_get_id(json_object_get(reg, "id"), in->id))
         return REPLAY_BAD;
-    habit *hb = get_id(json_object_get(reg, "habito_id"), in->habito) ? find_habit(rc->s, in->habito)
+    habit *hb = du_get_id(json_object_get(reg, "habito_id"), in->habito) ? find_habit(rc->s, in->habito)
                                                                       : NULL;
     if (hb == NULL) {
         rc->why = "hábito inexistente";
@@ -687,10 +641,10 @@ static int replay_event(void *ctx, const json_value *ev, size_t line) {
     rc->line = line;
     user_state *s = rc->s;
     const json_value *kind = json_object_get(ev, "evento");
-    bool add = is_text(kind, "add"), edit = is_text(kind, "edit");
-    if (is_text(kind, "del")) {
+    bool add = du_is_text(kind, "add"), edit = du_is_text(kind, "edit");
+    if (du_is_text(kind, "del")) {
         char id[ID_LEN + 1];
-        entry *en = get_id(json_object_get(ev, "id"), id) ? tab_find(s, id_key(id)) : NULL;
+        entry *en = du_get_id(json_object_get(ev, "id"), id) ? tab_find(s, du_id_key(id)) : NULL;
         if (en == NULL || en->excluido) {
             rc->why = "del de registro inexistente ou já excluído";
             return REPLAY_BAD;
@@ -711,7 +665,7 @@ static int replay_event(void *ctx, const json_value *ev, size_t line) {
     json_value *valor;
     int r = read_stored(rc, json_object_get(ev, "registro"), &in, &hi, &valor);
     if (r != 0) return r;
-    entry *en = tab_find(s, id_key(in.id));
+    entry *en = tab_find(s, du_id_key(in.id));
     if (add) {
         if (en != NULL) {
             rc->why = "add com ID já usado";
@@ -720,7 +674,7 @@ static int replay_event(void *ctx, const json_value *ev, size_t line) {
             r = REPLAY_NOMEM;
         } else {
             memcpy(en->id, in.id, sizeof en->id);
-            en->key = id_key(in.id);
+            en->key = du_id_key(in.id);
             en->habit = hi;
             en->seq = ++s->seq;
             memcpy(en->momento, in.momento, sizeof en->momento);
@@ -848,7 +802,7 @@ static habits_result append_event(habits *h, user_state *s, json_value *ev) {
 static json_value *record_event(const char *kind, json_value *reg) {
     json_value *ev = json_new_object();
     json_object_put(&ev, "v", json_new_number(1));
-    json_object_put(&ev, "evento", str(kind));
+    json_object_put(&ev, "evento", du_str(kind));
     json_object_put(&ev, "registro", reg);
     return ev;
 }
@@ -856,16 +810,9 @@ static json_value *record_event(const char *kind, json_value *reg) {
 /* ------------------------------------------------------------------------------------ */
 /* Abertura, estados e lock                                                              */
 
-static int64_t real_clock(void *ctx) {
-    (void)ctx;
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-int habits_open(storage *st, habits_clock clock, void *ctx, habits **out) {
+int habits_open(storage *st, projects *p, habits_clock clock, void *ctx, habits **out) {
     if (out != NULL) *out = NULL;
-    if (st == NULL || out == NULL) {
+    if (st == NULL || p == NULL || out == NULL) {
         errno = EINVAL;
         return -1;
     }
@@ -877,7 +824,8 @@ int habits_open(storage *st, habits_clock clock, void *ctx, habits **out) {
         return -1;
     }
     h->st = st;
-    h->clock = clock ? clock : real_clock;
+    h->p = p;
+    h->clock = clock ? clock : du_real_clock;
     h->ctx = ctx;
     *out = h;
     return 0;
@@ -952,16 +900,47 @@ habits_result habits_list(habits *h, const char *uid, json_value **out) {
     if (r == HABITS_OK) {
         json_value *arr = json_new_array();
         for (size_t i = 0; i < s->nh; i++) json_array_put(&arr, habit_json(s->hs[i].id, &s->hs[i].d));
-        *out = wrap("habitos", arr);
+        *out = du_wrap("habitos", arr);
         if (*out == NULL) r = HABITS_ERR_INTERNAL;
     }
     end(h, uid);
     return r;
 }
 
+habits_result habits_linked(habits *h, const char *uid, const char *pid, json_value **out) {
+    *out = NULL;
+    user_state *s;
+    habits_result r = begin(h, uid, &s);
+    if (r != HABITS_OK) return r;
+    r = load_habits(h, s);
+    if (r == HABITS_OK) {
+        json_value *arr = json_new_array();
+        for (size_t i = 0; i < s->nh; i++)
+            if (s->hs[i].d.projeto[0] && strcmp(s->hs[i].d.projeto, pid) == 0)
+                json_array_put(&arr, habit_json(s->hs[i].id, &s->hs[i].d));
+        *out = arr;
+        if (arr == NULL) r = HABITS_ERR_INTERNAL;
+    }
+    end(h, uid);
+    return r;
+}
+
+/* projeto_id de d é de um projeto do usuário? Exige o lock do usuário seguro. Sem projeto_id,
+ * projetos.json nem é lido. */
+static habits_result check_project(habits *h, const char *uid, const habit_def *d, habits_error *e) {
+    if (d->projeto[0] == '\0') return HABITS_OK;
+    bool existe;
+    switch (projects_exists_locked(h->p, uid, d->projeto, &existe)) {
+    case PROJECTS_OK:
+        return existe ? HABITS_OK : fail(e, HABITS_ERR_INVALID_PROJECT, "projeto_id");
+    case PROJECTS_ERR_PROJECTS_UNREADABLE: return HABITS_ERR_PROJECTS_UNREADABLE;
+    default: return HABITS_ERR_INTERNAL;
+    }
+}
+
 /* {"v":1,"habito":…} com a definição d; NULL sem memória. */
 static json_value *habit_body(const char *id, const habit_def *d) {
-    return wrap("habito", habit_json(id, d));
+    return du_wrap("habito", habit_json(id, d));
 }
 
 habits_result habits_get(habits *h, const char *uid, const char *hid, json_value **out) {
@@ -989,6 +968,7 @@ habits_result habits_create(habits *h, const char *uid, const json_value *body, 
     char id[ID_LEN + 1];
     json_value *resp = NULL;
     r = load_habits(h, s);
+    if (r == HABITS_OK) r = check_project(h, uid, &d, e);
     if (r == HABITS_OK && s->nh >= HABITS_MAX) r = HABITS_ERR_LIMIT_REACHED;
     if (r == HABITS_OK) {
         do {
@@ -1036,7 +1016,8 @@ habits_result habits_update(habits *h, const char *uid, const char *hid, const j
         def_free(&d);
         return r;
     }
-    if (hb->travado) {
+    r = check_project(h, uid, &d, e);
+    if (r == HABITS_OK && hb->travado) {
         measure_error me = {""};
         if (d.perder != hb->d.perder) r = fail(e, HABITS_ERR_HABIT_LOCKED, "direcao");
         else if (d.tipo != hb->d.tipo) r = fail(e, HABITS_ERR_HABIT_LOCKED, "tipo_medida");
@@ -1099,7 +1080,7 @@ habits_result habits_entries(habits *h, const char *uid, const char *hid, const 
     size_t hi = to ? vig_lower(hb, *to + 1) : hb->nvig;
     json_value *arr = json_new_array();
     for (size_t i = hi; i-- > lo;) json_array_put(&arr, entry_json(s, hb->vig[i]));
-    *out = wrap("registros", arr);
+    *out = du_wrap("registros", arr);
     end(h, uid);
     return *out ? HABITS_OK : HABITS_ERR_INTERNAL;
 }
@@ -1138,7 +1119,7 @@ habits_result habits_entry_add(habits *h, const char *uid, const char *hid,
     if (r == HABITS_OK) {
         do {
             if (storage_new_id(en->id) != 0) r = HABITS_ERR_INTERNAL;
-            en->key = id_key(en->id);
+            en->key = du_id_key(en->id);
         } while (r == HABITS_OK && tab_find(s, en->key) != NULL);
     }
     if (r == HABITS_OK) {
@@ -1152,7 +1133,7 @@ habits_result habits_entry_add(habits *h, const char *uid, const char *hid,
         valor = NULL;
         in.nota = NULL;
         json_value *reg = entry_json(s, en);
-        resp = wrap("registro", json_clone(reg));
+        resp = du_wrap("registro", json_clone(reg));
         if (resp == NULL) {
             json_free(reg);
             r = HABITS_ERR_INTERNAL;
@@ -1187,7 +1168,7 @@ static habits_result begin_entry(habits *h, const char *uid, const char *eid, us
     if (r != HABITS_OK) return r;
     r = load_entries(h, *s);
     if (r == HABITS_OK) {
-        *en = tab_find(*s, id_key(eid));
+        *en = tab_find(*s, du_id_key(eid));
         if (*en == NULL) r = HABITS_ERR_ENTRY_NOT_FOUND;
         else if ((*en)->excluido) r = HABITS_ERR_ENTRY_DELETED;
     }
@@ -1220,7 +1201,7 @@ habits_result habits_entry_update(habits *h, const char *uid, const char *eid,
         next.nota = in.nota;
         next.nota_len = in.nota_len;
         json_value *reg = entry_json(s, &next);
-        resp = wrap("registro", json_clone(reg));
+        resp = du_wrap("registro", json_clone(reg));
         if (resp == NULL) {
             json_free(reg);
             r = HABITS_ERR_INTERNAL;
@@ -1258,8 +1239,8 @@ habits_result habits_entry_delete(habits *h, const char *uid, const char *eid) {
     if (r != HABITS_OK) return r;
     json_value *ev = json_new_object();
     json_object_put(&ev, "v", json_new_number(1));
-    json_object_put(&ev, "evento", str("del"));
-    json_object_put(&ev, "id", str(en->id));
+    json_object_put(&ev, "evento", du_str("del"));
+    json_object_put(&ev, "id", du_str(en->id));
     r = append_event(h, s, ev);
     if (r == HABITS_OK) {
         vig_remove(&s->hs[en->habit], en);
@@ -1341,7 +1322,7 @@ habits_result habits_calendar(habits *h, const char *uid, const char *hid, cal_d
         json_value *val = NULL;
         r = day_value(hb, es + i, j - i, &val);
         json_value *d = json_new_object();
-        json_object_put(&d, "data", date_json(es[i].data));
+        json_object_put(&d, "data", du_date_json(es[i].data));
         json_object_put(&d, "valor", val);
         json_object_put(&d, "registros", json_new_number((double)(j - i)));
         json_array_put(&dias, d);
@@ -1349,9 +1330,9 @@ habits_result habits_calendar(habits *h, const char *uid, const char *hid, cal_d
     }
     json_value *o = json_new_object();
     json_object_put(&o, "v", json_new_number(1));
-    json_object_put(&o, "habito_id", str(hb->id));
-    json_object_put(&o, "from", date_json(from));
-    json_object_put(&o, "to", date_json(to));
+    json_object_put(&o, "habito_id", du_str(hb->id));
+    json_object_put(&o, "from", du_date_json(from));
+    json_object_put(&o, "to", du_date_json(to));
     json_object_put(&o, "dias", dias);
     if (hb->d.perder) json_object_put(&o, "dias_desde_ultima_ocorrencia", days_since(hb, ref));
     end(h, uid);
@@ -1390,8 +1371,8 @@ habits_result habits_series(habits *h, const char *uid, const char *hid, cal_per
         char label[CAL_PERIOD_CAP];
         cal_period_label(bucket, p, label);
         json_value *pt = json_new_object();
-        json_object_put(&pt, "periodo", str(label));
-        json_object_put(&pt, "inicio", date_json(p));
+        json_object_put(&pt, "periodo", du_str(label));
+        json_object_put(&pt, "inicio", du_date_json(p));
         json_object_put(&pt, "valor", val);
         json_object_put(&pt, "registros", json_new_number((double)used));
         json_array_put(&pontos, pt);
@@ -1399,10 +1380,10 @@ habits_result habits_series(habits *h, const char *uid, const char *hid, cal_per
     }
     json_value *o = json_new_object();
     json_object_put(&o, "v", json_new_number(1));
-    json_object_put(&o, "habito_id", str(hb->id));
-    json_object_put(&o, "bucket", str(bucket == CAL_WEEK ? "week" : "month"));
-    json_object_put(&o, "from", date_json(from));
-    json_object_put(&o, "to", date_json(to));
+    json_object_put(&o, "habito_id", du_str(hb->id));
+    json_object_put(&o, "bucket", du_str(bucket == CAL_WEEK ? "week" : "month"));
+    json_object_put(&o, "from", du_date_json(from));
+    json_object_put(&o, "to", du_date_json(to));
     json_object_put(&o, "pontos", pontos);
     end(h, uid);
     if (r == HABITS_OK && o == NULL) r = HABITS_ERR_INTERNAL;
@@ -1471,7 +1452,7 @@ static json_value *today_item(const user_state *s, const habit *hb, cal_day date
         free(es);
         json_value *m = json_new_object();
         json_object_put(&m, "valor", json_new_number(d->meta));
-        json_object_put(&m, "periodo", str(period_names[d->meta_periodo]));
+        json_object_put(&m, "periodo", du_str(period_names[d->meta_periodo]));
         json_object_put(&m, "acumulado", acc);
         json_object_put(&o, "meta", m);
     }
@@ -1506,7 +1487,7 @@ habits_result habits_today(habits *h, const char *uid, cal_day date, json_value 
     }
     json_value *o = json_new_object();
     json_object_put(&o, "v", json_new_number(1));
-    json_object_put(&o, "data", date_json(date));
+    json_object_put(&o, "data", du_date_json(date));
     json_object_put(&o, "esperados", grupos[0]);
     json_object_put(&o, "livres", grupos[1]);
     json_object_put(&o, "perder", grupos[2]);

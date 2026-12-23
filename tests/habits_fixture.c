@@ -47,7 +47,11 @@ int hf_open(hf_env *e) {
         fprintf(stderr, "hf_open: %s\n", err);
         return -1;
     }
-    if (habits_open(e->env.st, hf_clock, e, &e->h) != 0) {
+    if (projects_open(e->env.st, hf_clock, e, &e->p) != 0) {
+        fprintf(stderr, "hf_open: projects_open: %s\n", strerror(errno));
+        return -1;
+    }
+    if (habits_open(e->env.st, e->p, hf_clock, e, &e->h) != 0) {
         fprintf(stderr, "hf_open: habits_open: %s\n", strerror(errno));
         return -1;
     }
@@ -72,6 +76,7 @@ int hf_serve(hf_env *e) {
     sc.auth = e->env.a;
     sc.storage = e->env.st;
     sc.habits = e->h;
+    sc.projects = e->p;
     if (server_start(&sc, &e->srv) != 0) return -1;
     e->port = server_port(e->srv);
     if (!af_login_cookie(&e->env, e->port, "ana", HF_PW, e->ana_cookie)) return -1;
@@ -85,6 +90,7 @@ void hf_close(hf_env *e) {
         fixture_destroy(&e->fx);
     }
     habits_close(e->h);
+    projects_close(e->p);
     af_close(&e->env);
     if (e->log != NULL) fclose(e->log);
     free(e->logbuf);

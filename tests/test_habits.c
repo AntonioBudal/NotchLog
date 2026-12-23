@@ -96,11 +96,21 @@ static char *seed_doc(const char *modelo, size_t n, size_t *len) {
     return t;
 }
 
+/* projetos.json com o projeto a1b2c3d4e5f60718, citado por alguns hábitos. */
+static void seed_project(const hf_env *e, const char *uid) {
+    static const char doc[] =
+        "{\"v\":1,\"projetos\":[{\"id\":\"a1b2c3d4e5f60718\",\"nome\":\"P\",\"escopo\":\"x\","
+        "\"inicio\":\"2026-12-01\",\"prazo\":\"2026-12-31\",\"status\":\"ativo\","
+        "\"concluido_em\":null}]}";
+    CHECK_INT_EQ(hf_write(e, uid, "projetos.json", doc, sizeof doc - 1), 0);
+}
+
 SUITE(habits_crud) {
     hf_env e;
     CHECK_INT_EQ(hf_open(&e), 0);
     char u[17], hid[17];
     CHECK_INT_EQ(hf_new_user(&e, u), 0);
+    seed_project(&e, u);
 
     /* Lista vazia sem criar arquivo. */
     json_value *out = NULL;
@@ -813,6 +823,7 @@ SUITE(habits_locked) {
     CHECK_INT_EQ(hf_open(&e), 0);
     char u[17], q[17], esc[17], st[17], ent[17];
     CHECK_INT_EQ(hf_new_user(&e, u), 0);
+    seed_project(&e, u);
 
     /* Sem registros tudo muda (direção, tipo, parâmetros). */
     CHECK_INT_EQ(hf_create(&e, u, "{\"nome\":\"Q\",\"direcao\":\"perder\",\"tipo_medida\":\"quantidade\","
