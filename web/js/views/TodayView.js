@@ -9,7 +9,7 @@ import {
 } from '../api.js';
 import HabitRow from '../components/HabitRow.js';
 import {
-  dataLocal, dataValida, formatarData, msAteVirada,
+  dataLocal, dataValida, formatarData, observarDia,
 } from '../dates.js';
 import { areasVisiveis } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
@@ -82,27 +82,9 @@ export default {
 
     /* ------------------------------- virada do dia ------------------------------- */
 
-    let relogio = null;
-    const conferirDia = () => {
+    onBeforeUnmount(observarDia(() => {
       if (dia.value && dia.value.data !== dataLocal()) ler();
-    };
-    function agendar() {
-      clearTimeout(relogio);
-      relogio = setTimeout(() => { conferirDia(); agendar(); }, msAteVirada() + 50);
-    }
-    // O temporizador não dispara com o aparelho suspenso; voltar à tela confere de novo.
-    const aoVoltar = () => {
-      if (document.visibilityState !== 'visible') return;
-      conferirDia();
-      agendar();
-    };
-    document.addEventListener('visibilitychange', aoVoltar);
-    window.addEventListener('focus', aoVoltar);
-    onBeforeUnmount(() => {
-      clearTimeout(relogio);
-      document.removeEventListener('visibilitychange', aoVoltar);
-      window.removeEventListener('focus', aoVoltar);
-    });
+    }));
 
     /* ----------------------------------- tarefas ---------------------------------- */
 
@@ -223,7 +205,6 @@ export default {
     }
 
     ler();
-    agendar();
 
     return {
       alternarOutra, alternarTarefa, atraso, aviso, carregarHabitos, comHabitos, dataLocal, dia,

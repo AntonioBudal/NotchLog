@@ -33,7 +33,9 @@ export function destino(nome, sessao) {
   if (nome === 'quiz') return sessao.config ? 'quiz' : 'hoje';
   // "habitos/<id>" vale onde "habitos" vale; outro texto depois da barra cai na lista.
   const item = nome.startsWith('habitos/') ? 'habitos' : nome;
-  if (!itensNavegacao(sessao.config).includes(item)) return 'hoje';
+  // Sem configuração legível não se sabe o que está oculto: os hábitos seguem acessíveis por link.
+  const semConfig = sessao.config === null && item === 'habitos';
+  if (!semConfig && !itensNavegacao(sessao.config).includes(item)) return 'hoje';
   return PAGINA_HABITO.test(nome) ? nome : item;
 }
 

@@ -1,0 +1,180 @@
+/*
+ * graficos.css — histórico do hábito: alternador, grades do calendário, linha no tempo e lista crua.
+ * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4. As cores do
+ * SVG vêm só destas classes, nunca de atributos.
+ */
+
+.visualizacao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  min-width: 0;
+}
+
+/* Alternador: opções lado a lado; a atual tem contorno mais forte, como em .opcoes */
+.alternador {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-1);
+}
+.alternador button[aria-pressed="true"] {
+  border-color: var(--text);
+  font-weight: 600;
+}
+
+/* Lista crua */
+.registro-linha .valor {
+  font-weight: 600;
+}
+.nota {
+  white-space: pre-wrap;
+}
+.edicao,
+.confirmacao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+.edicao {
+  padding: var(--esp-2) 0;
+}
+.edicao > .curto {
+  max-width: 11rem;
+}
+.confirmacao {
+  padding: var(--esp-2) 0 var(--esp-2) var(--esp-3);
+  border-left: 1px solid var(--border);
+}
+.campo textarea {
+  width: 100%;
+  padding: var(--esp-2);
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+/* Controles e textos dos gráficos */
+.controles {
+  row-gap: var(--esp-2);
+}
+.navegacao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-2);
+}
+.periodo {
+  font-weight: 600;
+}
+.inspecao {
+  min-height: 1.5em;
+  font-weight: 600;
+}
+.legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-1) var(--esp-3);
+  color: var(--muted);
+  list-style: none;
+}
+.legenda li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-1);
+}
+.legenda svg {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.legenda .amostra-meta {
+  width: 1.8rem;
+}
+.rotulo-eixo {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.meio {
+  text-anchor: middle;
+}
+.fim {
+  text-anchor: end;
+}
+
+/* Grades do calendário */
+.grafico svg {
+  display: block;
+}
+.mensal {
+  width: 100%;
+  max-width: 28rem;
+}
+.mensal svg {
+  width: 100%;
+}
+.anual {
+  overflow-x: auto;
+}
+.anual svg {
+  width: 676px;
+}
+.anual .rotulo-eixo {
+  font-size: 10px;
+}
+.nivel-0 {
+  fill: var(--cal-0);
+}
+.nivel-1 {
+  fill: var(--cal-1);
+}
+.nivel-2 {
+  fill: var(--cal-2);
+}
+.nivel-3 {
+  fill: var(--cal-3);
+}
+.nivel-4 {
+  fill: var(--cal-4);
+}
+/* Forma, além da cor: ocorrência com contorno, dia futuro só com tracejado */
+.ocorrencia {
+  stroke: var(--text);
+}
+.futuro {
+  fill: none;
+  stroke: var(--border);
+  stroke-dasharray: 2 2;
+}
+.selecao {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+/* Linha no tempo */
+.moldura {
+  min-width: 0;
+}
+.grade {
+  stroke: var(--border);
+}
+.linha-meta {
+  stroke: var(--muted);
+  stroke-dasharray: 5 4;
+}
+.cursor {
+  stroke: var(--muted);
+}
+.serie {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.ponto {
+  fill: var(--text);
+}

@@ -19,4 +19,12 @@ export default {
   formatar,
   formatarDia: (valor) => (valor === null ? '' : formatar(valor)),
   unidadeMeta: () => t('medida.min'),
+  // Gráficos: specs/008-ui-charts-svg/contracts/ui.md.
+  casas: 6,
+  inteiro: true,
+  magnitude: ({ valor }) => valor,
+  faixa: () => null,
+  textoDia: ({ valor }) => formatar(valor),
+  camposSerie: () => null,
+  metaNaSerie: ({ meta }, periodo) => meta?.periodo === periodo,
 };

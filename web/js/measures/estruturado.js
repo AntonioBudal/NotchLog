@@ -38,6 +38,7 @@ const Entrada = {
     habito: { type: Object, required: true },
     valor: { default: undefined },
     enviando: Boolean,
+    embutida: Boolean, // quem usa tem o próprio Salvar e lê o valor por ler()
     rotulo: { type: String, required: true },
   },
   emits: ['confirmar', 'cancelar'],
@@ -102,19 +103,31 @@ const Entrada = {
       return { nome, valores: Object.fromEntries(valores) };
     }
 
-    function confirmar() {
-      if (props.enviando) return;
-      let sessao;
+    // {valor}, ou null depois de indicar e focar o erro.
+    function ler() {
       try {
-        sessao = { itens: itens.value.map(lerItem) };
+        const valor = { itens: itens.value.map(lerItem) };
+        erro.value = null;
+        return { valor };
       } catch (falha) {
         if (!falha.texto) throw falha;
         erro.value = falha;
         focar('[aria-invalid="true"]');
-        return;
+        return null;
       }
-      erro.value = null;
-      emit('confirmar', sessao);
+    }
+
+    function confirmar() {
+      if (props.enviando) return;
+      const lido = ler();
+      if (lido) emit('confirmar', lido.valor);
+    }
+
+    // Embutido, o formulário não tem botão de envio, e Enter não o enviaria.
+    function aoTeclar(evento) {
+      if (!props.embutida || !evento.target.matches('input')) return;
+      evento.preventDefault();
+      if (!props.enviando) emit('confirmar');
     }
 
     async function cancelar() {
@@ -127,9 +140,9 @@ const Entrada = {
       erro.value?.chave === item.chave && erro.value.campo === campo;
 
     limpar();
-    expose({ limpar });
+    expose({ ler, limpar });
     return {
-      aberta, abrir, acrescentar, campos, cancelar, confirmar, correcao, erro, id, invalido,
+      aberta, abrir, acrescentar, aoTeclar, campos, cancelar, confirmar, correcao, erro, id, invalido,
       itens, ITENS_MAX, raiz, retirar, t,
     };
   },
@@ -138,7 +151,7 @@ const Entrada = {
       <button v-if="!aberta" type="button" :aria-disabled="enviando" @click="abrir"
         :aria-label="t('medida.nova_sessao') + ': ' + rotulo">{{ t('medida.nova_sessao') }}</button>
       <form v-else novalidate class="sessao-aberta" :aria-label="rotulo" @submit.prevent="confirmar"
-        @keydown.esc.prevent="cancelar" @input="erro = null">
+        @keydown.esc.prevent="cancelar" @keydown.enter="aoTeclar" @input="erro = null">
         <fieldset v-for="(item, indice) in itens" :key="item.chave" class="em-linha grupo">
           <legend>{{ t('medida.item', { numero: indice + 1 }) }}</legend>
           <div class="campo largo">
@@ -168,13 +181,15 @@ const Entrada = {
           </p>
         </fieldset>
         <div class="acoes">
-          <button type="submit" :aria-disabled="enviando">
+          <button v-if="!embutida" type="submit" :aria-disabled="enviando">
             {{ t(correcao ? 'ui.salvar' : 'medida.registrar') }}
           </button>
           <button v-if="itens.length < ITENS_MAX" type="button" @click="acrescentar">
             {{ t('medida.acrescentar_item') }}
           </button>
-          <button type="button" class="discreto" @click="cancelar">{{ t('ui.cancelar') }}</button>
+          <button v-if="!embutida" type="button" class="discreto" @click="cancelar">
+            {{ t('ui.cancelar') }}
+          </button>
         </div>
       </form>
     </div>
@@ -304,6 +319,9 @@ function formatarItem(item, parametros) {
 const formatar = (sessao, parametros) =>
   sessao.itens.map((item) => formatarItem(item, parametros)).join('; ');
 
+const formatarDia = (sessoes, parametros) =>
+  (sessoes ?? []).map((sessao) => formatar(sessao, parametros)).join(' / ');
+
 export default {
   nome: 'estruturado',
   registroUnico: false,
@@ -351,7 +369,17 @@ export default {
     return { parametros: { campos } };
   },
   formatar,
-  formatarDia: (sessoes, parametros) =>
-    (sessoes ?? []).map((sessao) => formatar(sessao, parametros)).join(' / '),
+  formatarDia,
   unidadeMeta: ({ meta }) => t(meta.valor === 1 ? 'medida.sessao' : 'medida.sessoes'),
+  // Gráficos: specs/008-ui-charts-svg/contracts/ui.md.
+  casas: 6,
+  inteiro: true,
+  magnitude: ({ registros }) => registros,
+  faixa: () => null,
+  textoDia: ({ valor }, { parametros }) => formatarDia(valor, parametros),
+  camposSerie: (parametros) => ativos(parametros)
+    .filter(({ tipo }) => tipo === 'numero')
+    .map(({ nome, unidade }) => ({ nome, unidade })),
+  // A meta conta sessões: não se compara a um campo.
+  metaNaSerie: ({ meta }, periodo, campo) => campo === null && meta?.periodo === periodo,
 };

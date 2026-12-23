@@ -13,6 +13,9 @@
  *      isso, atributos de template não podem ser só uma expressão como "habito.id".
  * web_measures: todo tipo de medida do servidor tem módulo em web/js/measures/, importado e listado
  * em index.js, e o texto medida.<nome>.
+ * web_visualizations: a tabela de web/js/visualizations/index.js atende o servidor e os tipos de
+ * medida, e nenhum módulo da pasta usa cor literal nem `style=`
+ * (specs/008-ui-charts-svg/research.md, R14).
  *
  * Limites da extração: atributos HTML sem aspas não são vistos, e comentários não são pulados.
  */
@@ -24,6 +27,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "config.h"
 #include "content.h"
 #include "fixtures.h"
 #include "harness.h"
@@ -343,7 +347,8 @@ static void confere_estilos(const char *caminho, char *css) {
  * checklist manual. */
 static void confere_textos(const contexto *cx, const char *caminho, const char *js) {
     static const char *const prefixos[] = {"ui.",   "erro.",   "quiz.",  "app.",
-                                           "hoje.", "habito.", "medida."};
+                                           "hoje.", "habito.", "medida.",
+                                           "visualizacao.", "historico."};
     for (const char *p = js; *p; p++) {
         if (*p != '\'' && *p != '"') continue;
         for (size_t i = 0; i < sizeof prefixos / sizeof prefixos[0]; i++) {
@@ -478,4 +483,147 @@ SUITE(web_measures) {
     }
     free(index);
     content_free(ct);
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* web_visualizations                                                                   */
+
+#define VIS_DIR WEB_ROOT "/js/visualizations"
+#define VIS_MAX 32
+
+typedef struct {
+    char id[64];
+    char tipos[REF_LEN]; /* conteúdo de supportedTypes: "'feito', 'escala'" */
+} vis_linha;
+
+/* Copia para out o que está entre marca e fim, dentro de [p, limite). false se faltar ou não couber. */
+static bool entre(const char *p, const char *limite, const char *marca, char fim, char *out,
+                  size_t cap) {
+    const char *a = strstr(p, marca);
+    if (a == NULL || a >= limite) return false;
+    a += strlen(marca);
+    const char *b = strchr(a, fim);
+    if (b == NULL || b >= limite || (size_t)(b - a) >= cap) return false;
+    memcpy(out, a, (size_t)(b - a));
+    out[b - a] = '\0';
+    return true;
+}
+
+/* Lê as linhas da tabela `visualizacoes`. Uma linha comentada não começa por "\n  {\n". */
+static size_t ler_tabela(const char *index, vis_linha *linhas, size_t max) {
+    const char *p = strstr(index, "export const visualizacoes = [");
+    const char *fim = p ? strstr(p, "\n];") : NULL;
+    confere(fim != NULL, "visualizations/index.js: tabela não encontrada");
+    if (fim == NULL) return 0;
+    size_t n = 0;
+    while ((p = strstr(p, "\n  {\n")) != NULL && p < fim) {
+        const char *e = strstr(p, "\n  },");
+        if (e == NULL || e > fim || n == max) {
+            confere(false, "visualizations/index.js: linha %zu fora do formato", n + 1);
+            return n;
+        }
+        bool ok = entre(p, e, "\n    id: '", '\'', linhas[n].id, sizeof linhas[n].id) &&
+                  entre(p, e, "\n    supportedTypes: [", ']', linhas[n].tipos,
+                        sizeof linhas[n].tipos);
+        confere(ok, "visualizations/index.js: linha %zu sem id ou supportedTypes", n + 1);
+        if (!ok) return n;
+        n++;
+        p = e;
+    }
+    return n;
+}
+
+static bool cita(const char *tipos, const char *nome) {
+    char s[REF_LEN];
+    snprintf(s, sizeof s, "'%s'", nome);
+    return strstr(tipos, s) != NULL;
+}
+
+/* Todo nome entre aspas é um tipo de medida do servidor, e há ao menos um. */
+static void confere_tipos(const vis_linha *v) {
+    size_t n = 0;
+    for (const char *p = v->tipos; (p = strchr(p, '\'')) != NULL; n++) {
+        const char *e = strchr(++p, '\'');
+        confere(e != NULL, "visualização \"%s\": aspas sem par em supportedTypes", v->id);
+        if (e == NULL) return;
+        bool existe = false;
+        for (size_t i = 0; i < measure_count(); i++) {
+            const char *nome = measure_at(i)->nome;
+            existe = existe || (strlen(nome) == (size_t)(e - p) &&
+                                strncmp(nome, p, (size_t)(e - p)) == 0);
+        }
+        confere(existe, "visualização \"%s\": tipo de medida desconhecido \"%.*s\"", v->id,
+                (int)(e - p), p);
+        p = e + 1;
+    }
+    confere(n > 0, "visualização \"%s\": supportedTypes vazio", v->id);
+}
+
+/* "#" seguido de exatamente 3 ou 6 dígitos hexadecimais, ou NULL. */
+static const char *cor_hexadecimal(const char *js) {
+    for (const char *p = js; (p = strchr(p, '#')) != NULL; p++) {
+        size_t n = strspn(p + 1, "0123456789abcdefABCDEF");
+        if ((n == 3 || n == 6) && fronteira(p[1 + n])) return p;
+    }
+    return NULL;
+}
+
+static void confere_sem_cor(const char *arquivo) {
+    static const char *const proibidos[] = {"rgb", "hsl", "style="};
+    size_t len = 0;
+    char *js = fx_read_file(arquivo, &len);
+    confere(js != NULL, "%s: ilegível", arquivo);
+    if (js == NULL) return;
+    const char *cor = cor_hexadecimal(js);
+    confere(cor == NULL, "%s: cor literal %.7s", arquivo, cor ? cor : "");
+    for (size_t i = 0; i < sizeof proibidos / sizeof proibidos[0]; i++)
+        confere(strstr(js, proibidos[i]) == NULL, "%s: \"%s\" não é permitido", arquivo,
+                proibidos[i]);
+    free(js);
+}
+
+SUITE(web_visualizations) {
+    CHECK(cor_hexadecimal("a '#fff' b") != NULL);
+    CHECK(cor_hexadecimal("'#1f2328'") != NULL);
+    CHECK(cor_hexadecimal("'#/habitos' '#habito-editar' '#abcd'") == NULL);
+
+    static vis_linha linhas[VIS_MAX];
+    size_t len = 0, n = 0;
+    char *index = fx_read_file(VIS_DIR "/index.js", &len);
+    CHECK(index != NULL);
+    if (index != NULL) n = ler_tabela(index, linhas, VIS_MAX);
+    free(index);
+    CHECK(n > 0);
+
+    for (unsigned v = 0; v < VIEW_COUNT; v++) {
+        const char *nome = view_name((view_id)v);
+        bool existe = false;
+        for (size_t i = 0; i < n; i++) existe = existe || strcmp(linhas[i].id, nome) == 0;
+        confere(existe, "visualização \"%s\" do servidor fora da tabela", nome);
+    }
+    for (size_t i = 0; i < n; i++) {
+        confere_tipos(&linhas[i]);
+        if (strcmp(linhas[i].id, "linha_tempo") == 0)
+            confere(!cita(linhas[i].tipos, "feito"), "linha_tempo não atende \"feito\"");
+    }
+    for (size_t t = 0; t < measure_count(); t++) {
+        const char *nome = measure_at(t)->nome;
+        bool atendido = false;
+        for (size_t i = 0; i < n; i++) atendido = atendido || cita(linhas[i].tipos, nome);
+        confere(atendido, "tipo \"%s\" sem visualização", nome);
+    }
+
+    size_t arquivos = 0;
+    DIR *d = opendir(VIS_DIR);
+    CHECK(d != NULL);
+    for (struct dirent *e; d != NULL && (e = readdir(d)) != NULL;) {
+        if (!termina_com(e->d_name, ".js")) continue;
+        char arquivo[REF_LEN];
+        int w = snprintf(arquivo, sizeof arquivo, VIS_DIR "/%s", e->d_name);
+        confere(w > 0 && (size_t)w < sizeof arquivo, "%s: nome longo demais", e->d_name);
+        confere_sem_cor(arquivo);
+        arquivos++;
+    }
+    if (d != NULL) closedir(d);
+    CHECK(arquivos > 0);
 }

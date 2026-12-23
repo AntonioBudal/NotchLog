@@ -24,10 +24,64 @@ export function dataValida(texto) {
   return paraData(texto) !== null;
 }
 
+export function somarDias(texto, n) {
+  const data = paraData(texto);
+  data.setDate(data.getDate() + n);
+  return dataLocal(data);
+}
+
+// 1 (segunda) a 7 (domingo).
+export function diaDaSemana(texto) {
+  return paraData(texto).getDay() || 7;
+}
+
+// `periodo` é 'week' (de segunda a domingo) ou 'month', como o `bucket` da API.
+export function inicioDoPeriodo(periodo, texto) {
+  return periodo === 'month' ? `${texto.slice(0, 8)}01` : somarDias(texto, 1 - diaDaSemana(texto));
+}
+
+// `inicio` é o primeiro dia de um período; o fim dele é somarDias(início do próximo, -1).
+export function somarPeriodos(periodo, inicio, n) {
+  if (periodo !== 'month') return somarDias(inicio, 7 * n);
+  const data = paraData(inicio);
+  data.setMonth(data.getMonth() + n);
+  return dataLocal(data);
+}
+
+// Chama aoMudar na meia-noite local e na volta à tela, pois o temporizador não dispara com o
+// aparelho suspenso. Quem usa compara a data. Devolve a função que encerra a observação.
+export function observarDia(aoMudar) {
+  let relogio = null;
+  function agendar() {
+    clearTimeout(relogio);
+    relogio = setTimeout(() => { aoMudar(); agendar(); }, msAteVirada() + 50);
+  }
+  const aoVoltar = () => {
+    if (document.visibilityState !== 'visible') return;
+    aoMudar();
+    agendar();
+  };
+  document.addEventListener('visibilitychange', aoVoltar);
+  window.addEventListener('focus', aoVoltar);
+  agendar();
+  return () => {
+    clearTimeout(relogio);
+    document.removeEventListener('visibilitychange', aoVoltar);
+    window.removeEventListener('focus', aoVoltar);
+  };
+}
+
 export function formatarData(texto) {
   const data = paraData(texto);
   if (!data) return texto;
   return new Intl.DateTimeFormat('pt-BR', {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   }).format(data);
+}
+
+// Nome do mês da data: "dezembro de 2026" ou, curto, "dez.".
+export function formatarMes(texto, curto = false) {
+  return new Intl.DateTimeFormat('pt-BR', curto ? { month: 'short' } : {
+    month: 'long', year: 'numeric',
+  }).format(paraData(texto));
 }

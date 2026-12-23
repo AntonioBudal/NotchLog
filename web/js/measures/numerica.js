@@ -10,6 +10,7 @@ export function entradaNumerica(regras) {
       habito: { type: Object, required: true },
       valor: { default: undefined },
       enviando: Boolean,
+      embutida: Boolean, // quem usa tem o próprio Salvar e lê o valor por ler()
       rotulo: { type: String, required: true },
     },
     emits: ['confirmar', 'cancelar'],
@@ -27,16 +28,23 @@ export function entradaNumerica(regras) {
         erro.value = null;
       }
 
+      // {valor}, ou null depois de indicar e focar o erro.
+      function ler() {
+        const valor = lerNumero(texto.value, regra.value);
+        erro.value = valor === null ? regra.value.erro : null;
+        if (valor !== null) return { valor };
+        campo.value?.focus();
+        return null;
+      }
+
       function confirmar() {
         if (props.enviando) return;
-        const numero = lerNumero(texto.value, regra.value);
-        if (numero === null) {
-          erro.value = regra.value.erro;
-          campo.value?.focus();
+        if (props.embutida) {
+          emit('confirmar');
           return;
         }
-        erro.value = null;
-        emit('confirmar', numero);
+        const lido = ler();
+        if (lido) emit('confirmar', lido.valor);
       }
 
       function cancelar() {
@@ -44,7 +52,7 @@ export function entradaNumerica(regras) {
         emit('cancelar');
       }
 
-      expose({ limpar });
+      expose({ ler, limpar });
       return { acao, campo, cancelar, confirmar, erro, idErro, regra, texto };
     },
     template: `
@@ -54,7 +62,8 @@ export function entradaNumerica(regras) {
           :aria-invalid="erro !== null" :aria-describedby="erro ? idErro : null"
           @input="erro = null">
         <span v-if="regra.unidade" class="apoio">{{ regra.unidade }}</span>
-        <button type="submit" :aria-disabled="enviando" :aria-label="acao + ': ' + rotulo">
+        <button v-if="!embutida" type="submit" :aria-disabled="enviando"
+          :aria-label="acao + ': ' + rotulo">
           {{ acao }}
         </button>
         <p v-if="erro" :id="idErro" class="mensagem" role="alert">{{ erro }}</p>

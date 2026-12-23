@@ -6,8 +6,9 @@ Monocypher vendorizado) e o frontend é Vue 3 sem etapa de build.
 
 Esta versão traz o servidor HTTP/1.1 local com a API completa (contas, conteúdo editável,
 configuração, hábitos, projetos e tarefas, tudo gravado em texto legível) e a base da
-interface: entrada e cadastro, navegação, quiz inicial, personalização, temas, Hoje e Hábitos. As
-telas Projetos e Tarefas e o histórico de cada hábito ainda mostram só um estado de espera.
+interface: entrada e cadastro, navegação, quiz inicial, personalização, temas, Hoje, Hábitos e o
+histórico de cada hábito em calendário, linha no tempo e lista crua. As telas Projetos e Tarefas
+ainda mostram só um estado de espera.
 
 ## Requisitos
 
@@ -296,7 +297,7 @@ Tudo vem do próprio servidor, sem pedidos a outros endereços.
 | `#/entrar`, `#/cadastro` | Entrada e criação de conta |
 | `#/hoje` | Hábitos esperados, livres e a perder e tarefas previstas; registro, correção e outra data |
 | `#/habitos` | Criar, editar, arquivar e desarquivar hábitos |
-| `#/habitos/<id>` | Página de um hábito (o histórico chega na spec 008) |
+| `#/habitos/<id>` | Página de um hábito: registro com data, edição e histórico em calendário, linha no tempo ou lista crua |
 | `#/projetos`, `#/tarefas` | Áreas (por enquanto, estado de espera) |
 | `#/quiz` | Quiz inicial e sua repetição, com prévia do que será substituído |
 | `#/personalizacao` | Áreas (ordem, visibilidade, visualização) e tema |
@@ -313,12 +314,14 @@ recarregar, sem bloquear a navegação.
 | `js/router.js` | Rotas, regras de acesso e itens de navegação |
 | `js/App.js` | Navegação, tabela rota → tela, saída e tema |
 | `js/dates.js`, `js/numbers.js` | Data local (nunca UTC) e números em pt-BR, sem separador de milhar |
-| `js/habits.js` | Áreas visíveis e textos de frequência e meta |
+| `js/habits.js` | Áreas visíveis e textos de frequência, meta, valor com unidade e última ocorrência |
 | `js/measures/` | Um módulo por tipo de medida e a tabela central, `index.js` |
+| `js/visualizations/` | Um módulo por visualização do histórico, a leitura comum (`consulta.js`) e a tabela central, `index.js` |
 | `js/components/` | `HabitRow.js` (linha de Hoje) e `HabitForm.js` (criar e editar) |
 | `js/views/` | Uma tela por arquivo |
 | `css/base.css` | Estilos comuns a todas as telas |
 | `css/habitos.css` | Linhas, entradas e formulário de Hoje e Hábitos |
+| `css/graficos.css` | Histórico: alternador, grades, linha no tempo e lista crua; únicas cores do SVG |
 
 - **Cores e fontes** vêm só dos 13 tokens de `content/themes.json`.
 - **Espaçamentos** vêm só de `--esp-1` a `--esp-4`; a densidade escolhe um dos dois conjuntos,
@@ -327,11 +330,17 @@ recarregar, sem bloquear a navegação.
   `t('ui.minha_chave')`. Chave ausente aparece como a própria chave.
 - **Tipo de medida novo** (depois do tipo em `src/`): crie `js/measures/<nome>.js`, acrescente a
   importação e uma linha à tabela de `js/measures/index.js` e os textos `medida.…`. Nenhuma tela
-  muda: elas só conhecem os tipos pela tabela.
+  muda: elas só conhecem os tipos pela tabela. Os membros usados pelos gráficos (`magnitude`,
+  `faixa`, `textoDia` etc.) estão no contrato da 008.
+- **Visualização nova**: crie o componente em `js/visualizations/`, que recebe `habito`, `hoje` e
+  `versao`, acrescente a importação e uma linha à tabela de `js/visualizations/index.js`, com os
+  tipos de medida que atende, e os textos. A página do hábito não muda. Para que possa ser salva
+  como preferida, o `id` também precisa constar do catálogo de `src/config.c`.
 
 Contrato dos módulos em
-[specs/006-ui-shell-auth-quiz/contracts/ui.md](specs/006-ui-shell-auth-quiz/contracts/ui.md) e
-[specs/007-ui-today-habits/contracts/ui.md](specs/007-ui-today-habits/contracts/ui.md).
+[specs/006-ui-shell-auth-quiz/contracts/ui.md](specs/006-ui-shell-auth-quiz/contracts/ui.md),
+[specs/007-ui-today-habits/contracts/ui.md](specs/007-ui-today-habits/contracts/ui.md) e
+[specs/008-ui-charts-svg/contracts/ui.md](specs/008-ui-charts-svg/contracts/ui.md).
 
 ## Testar
 
@@ -355,10 +364,13 @@ verificações de modo.
 A suíte `web_files` percorre os arquivos reais de `web/` contra o servidor: entrega e tipo de cada
 um, referências existentes e locais, estilos só com tokens, sem sombra, gradiente nem animação, e
 textos presentes em `strings.json`. A suíte `web_measures` exige, para cada tipo de medida do
-servidor, o módulo, a linha na tabela e o nome em `strings.json`. O comportamento no navegador é
-conferido pelos checklists de
-[specs/006-ui-shell-auth-quiz/quickstart.md](specs/006-ui-shell-auth-quiz/quickstart.md) e
-[specs/007-ui-today-habits/quickstart.md](specs/007-ui-today-habits/quickstart.md).
+servidor, o módulo, a linha na tabela e o nome em `strings.json`. A suíte `web_visualizations`
+exige que a tabela tenha toda visualização aceita pelo servidor, cite só tipos de medida existentes
+e atenda todos eles, e que nenhum módulo da pasta use cor literal nem `style=`. O comportamento no
+navegador é conferido pelos checklists de
+[specs/006-ui-shell-auth-quiz/quickstart.md](specs/006-ui-shell-auth-quiz/quickstart.md),
+[specs/007-ui-today-habits/quickstart.md](specs/007-ui-today-habits/quickstart.md) e
+[specs/008-ui-charts-svg/quickstart.md](specs/008-ui-charts-svg/quickstart.md).
 
 Para iterar, `NOTCHLOG_SUITES=a,b` roda só as suites com esses nomes (ex.:
 `NOTCHLOG_SUITES=habits_crud,habits_api_crud wsl make test-asan`); os gates usam sempre a

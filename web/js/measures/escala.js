@@ -18,6 +18,7 @@ const Entrada = {
     habito: { type: Object, required: true },
     valor: { default: undefined },
     enviando: Boolean,
+    embutida: Boolean, // escolher só seleciona; quem usa lê o valor por ler()
     rotulo: { type: String, required: true },
   },
   emits: ['confirmar', 'cancelar'],
@@ -27,9 +28,22 @@ const Entrada = {
       const { min, max } = props.habito.parametros;
       return Array.from({ length: max - min + 1 }, (_, i) => min + i);
     });
-    expose({ limpar: () => numerica.value?.limpar() });
+    const escolhido = ref(props.valor);
+    expose({
+      // Embutida, sempre recebe um valor inicial: há sempre uma opção escolhida.
+      ler: () => (numerica.value ? numerica.value.ler() : { valor: escolhido.value }),
+      limpar() {
+        escolhido.value = props.valor;
+        numerica.value?.limpar();
+      },
+    });
     return {
-      escolher(n) { if (!props.enviando) emit('confirmar', n); },
+      atual: computed(() => (props.embutida ? escolhido.value : props.valor)),
+      escolher(n) {
+        if (props.enviando) return;
+        if (props.embutida) escolhido.value = n;
+        else emit('confirmar', n);
+      },
       numerica,
       opcoes,
       OPCOES_MAX,
@@ -41,7 +55,7 @@ const Entrada = {
     <div v-else class="opcoes" role="group" :aria-label="rotulo"
       @keydown.esc.prevent="$emit('cancelar')">
       <button v-for="n in opcoes" :key="n" type="button" class="numero" :aria-disabled="enviando"
-        :aria-pressed="valor === undefined ? null : n === valor" @click="escolher(n)">
+        :aria-pressed="atual === undefined ? null : n === atual" @click="escolher(n)">
         {{ n }}
       </button>
     </div>
@@ -71,6 +85,8 @@ const Parametros = {
   `,
 };
 
+const CASAS = 2; // o valor do dia e do período é uma média
+
 const parametrosIniciais = ({ min = 1, max = 5 } = {}) => ({ min: String(min), max: String(max) });
 
 export default {
@@ -92,4 +108,12 @@ export default {
   formatar: (valor) => formatarNumero(valor),
   formatarDia: (valor) => (valor === null ? '' : formatarNumero(valor)),
   unidadeMeta: () => '',
+  // Gráficos: specs/008-ui-charts-svg/contracts/ui.md.
+  casas: CASAS,
+  inteiro: true,
+  magnitude: ({ valor }) => valor,
+  faixa: ({ min, max }) => ({ min, max }),
+  textoDia: ({ valor }) => formatarNumero(valor, CASAS),
+  camposSerie: () => null,
+  metaNaSerie: ({ meta }) => Boolean(meta), // média: vale para qualquer período
 };

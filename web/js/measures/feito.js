@@ -22,6 +22,10 @@ const Entrada = {
   `,
 };
 
+// Em hábitos a perder contam as ocorrências; a criar, só se houve registro.
+const ocorrencias = (total) => (total === 1
+  ? t('medida.ocorrencia') : t('medida.ocorrencias', { total }));
+
 export default {
   nome: 'feito',
   registroUnico: true,
@@ -34,4 +38,13 @@ export default {
   formatar: () => t('medida.feito'),
   formatarDia: (valor) => (valor === null ? '' : t('medida.feito')),
   unidadeMeta: ({ meta }) => t(meta.valor === 1 ? 'medida.vez' : 'medida.vezes'),
+  // Gráficos: specs/008-ui-charts-svg/contracts/ui.md.
+  casas: 6,
+  inteiro: true,
+  magnitude: ({ registros }, { direcao }) => (direcao === 'perder' ? registros : 1),
+  faixa: () => null,
+  textoDia: ({ registros }, { direcao }) => (direcao === 'perder'
+    ? ocorrencias(registros) : t('medida.feito')),
+  camposSerie: () => null,
+  metaNaSerie: () => false,
 };

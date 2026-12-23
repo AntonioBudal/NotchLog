@@ -16,6 +16,10 @@ export function direcoesVisiveis() {
   return areasVisiveis().map((id) => DIRECAO_DA_AREA[id]).filter(Boolean);
 }
 
+export function areaDe(direcao) {
+  return direcao === 'perder' ? 'habitos_perder' : 'habitos_criar';
+}
+
 export function textoFrequencia({ frequencia }) {
   if (!frequencia) return '';
   switch (frequencia.tipo) {
@@ -34,4 +38,18 @@ export function textoMeta(habito, medida) {
     formatarNumero(meta.valor), medida.unidadeMeta(habito), t(`habito.por_${meta.periodo}`),
   ].filter(Boolean).join(' ');
   return direcao === 'perder' ? t('habito.no_maximo', { meta: texto }) : texto;
+}
+
+// Número agregado com a unidade da medida, no singular ou no plural.
+export function comUnidade(n, habito, medida) {
+  const unidade = medida.unidadeMeta({ ...habito, meta: { valor: n } });
+  return [formatarNumero(n, medida.casas), unidade].filter(Boolean).join(' ');
+}
+
+// `dias` é dias_desde_ultima_ocorrencia: null se nunca houve; undefined em hábitos a criar.
+export function textoUltima(dias) {
+  if (dias === undefined) return '';
+  if (dias === null) return t('hoje.sem_ocorrencia');
+  if (dias === 0) return t('hoje.ultima_hoje');
+  return dias === 1 ? t('hoje.ultima_um') : t('hoje.ultima', { dias });
 }

@@ -33,6 +33,8 @@ const MENSAGENS = {
   invalid_goal: 'erro.meta',
   invalid_value: 'erro.valor',
   invalid_date: 'erro.data',
+  invalid_note: 'erro.nota',
+  invalid_range: 'erro.intervalo_datas',
 };
 
 export class ApiErro extends Error {

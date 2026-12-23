@@ -7,6 +7,7 @@ import {
   api, desatualizado, mensagemDe, pausa, sessao, t,
 } from '../api.js';
 import { formatarData } from '../dates.js';
+import { textoUltima } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
 import { formatarNumero } from '../numbers.js';
 import { destino } from '../router.js';
@@ -60,13 +61,7 @@ export default {
       return partes;
     });
 
-    const ultima = computed(() => {
-      const dias = props.item.dias_desde_ultima_ocorrencia;
-      if (dias === undefined) return '';
-      if (dias === null) return t('hoje.sem_ocorrencia');
-      if (dias === 0) return t('hoje.ultima_hoje');
-      return dias === 1 ? t('hoje.ultima_um') : t('hoje.ultima', { dias });
-    });
+    const ultima = computed(() => textoUltima(props.item.dias_desde_ultima_ocorrencia));
 
     // Só quando o elemento que tinha o foco saiu da tela.
     async function recuperarFoco() {

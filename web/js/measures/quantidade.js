@@ -44,4 +44,12 @@ export default {
   formatar,
   formatarDia: (valor, parametros) => (valor === null ? '' : formatar(valor, parametros)),
   unidadeMeta: ({ parametros }) => parametros.unidade,
+  // Gráficos: specs/008-ui-charts-svg/contracts/ui.md.
+  casas: 6,
+  inteiro: false,
+  magnitude: ({ valor }) => valor,
+  faixa: () => null,
+  textoDia: ({ valor }, { parametros }) => formatar(valor, parametros),
+  camposSerie: () => null,
+  metaNaSerie: ({ meta }, periodo) => meta?.periodo === periodo,
 };

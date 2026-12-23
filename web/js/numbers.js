@@ -3,7 +3,7 @@
 const NUMERO = /^\d+(?:[.,]\d{1,6})?$/;
 const PARECE_MILHAR = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 
-const formato = new Intl.NumberFormat('pt-BR', { useGrouping: false, maximumFractionDigits: 6 });
+const formatos = new Map(); // casas → Intl.NumberFormat, caro de criar
 
 export function lerNumero(texto, { inteiro = false, min = 0, max = Infinity } = {}) {
   const limpo = String(texto ?? '').trim();
@@ -13,6 +13,11 @@ export function lerNumero(texto, { inteiro = false, min = 0, max = Infinity } = 
   return numero >= min && numero <= max ? numero : null;
 }
 
-export function formatarNumero(n) {
-  return formato.format(n);
+export function formatarNumero(n, casas = 6) {
+  if (!formatos.has(casas)) {
+    formatos.set(casas, new Intl.NumberFormat('pt-BR', {
+      useGrouping: false, maximumFractionDigits: casas,
+    }));
+  }
+  return formatos.get(casas).format(n);
 }
