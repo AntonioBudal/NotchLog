@@ -4,11 +4,10 @@ Notchlog é um site de acompanhamento cru de hábitos, tarefas e projetos: mostr
 pontos, medalhas nem mensagens motivacionais. O backend é C11 puro (Linux/POSIX + pthreads +
 Monocypher vendorizado) e o frontend é Vue 3 sem etapa de build.
 
-Esta versão traz a base de infraestrutura: um servidor HTTP/1.1 local com pool fixo de
-threads, que responde `GET /api/health`, serve a interface (`web/`) e o Vue
-(`third_party/vue/`), um leitor/gerador JSON estrito, armazenamento em texto legível com
-gravação atômica, contas com login por cookie de sessão, conteúdo editável em `content/`
-(temas, textos, quiz inicial) e a configuração de cada usuário.
+Esta versão traz o servidor HTTP/1.1 local com a API completa (contas, conteúdo editável,
+configuração, hábitos, projetos e tarefas, tudo gravado em texto legível) e a base da
+interface: entrada e cadastro, navegação, quiz inicial, personalização e temas. As telas Hoje,
+Hábitos, Projetos e Tarefas ainda mostram só um estado de espera.
 
 ## Requisitos
 
@@ -287,6 +286,41 @@ Arquivos por usuário (formatos em
 Um arquivo danificado ou de versão futura gera `500 projects_unreadable` ou `tasks_unreadable`,
 com aviso no log do servidor, e nunca é reescrito; vale a mesma exceção da última linha cortada.
 
+## Interface (`web/`)
+
+Página única em Vue 3, com ES Modules nativos e sem build: editar o arquivo e recarregar basta.
+Tudo vem do próprio servidor, sem pedidos a outros endereços.
+
+| Rota | Tela |
+|---|---|
+| `#/entrar`, `#/cadastro` | Entrada e criação de conta |
+| `#/hoje`, `#/habitos`, `#/projetos`, `#/tarefas` | Áreas (por enquanto, estado de espera) |
+| `#/quiz` | Quiz inicial e sua repetição, com prévia do que será substituído |
+| `#/personalizacao` | Áreas (ordem, visibilidade, visualização) e tema |
+
+As rotas ficam no hash porque o servidor responde 404 a caminhos desconhecidos. Sem sessão, tudo
+leva à entrada; área oculta ou inexistente leva a Hoje; o quiz pendente abre ao entrar e ao
+recarregar, sem bloquear a navegação.
+
+| Arquivo | Papel |
+|---|---|
+| `js/main.js` | Abertura: conteúdo e sessão, depois a montagem |
+| `js/api.js` | Único cliente de `/api/*`; conteúdo, sessão, textos (`t`) e mensagens de erro |
+| `js/theme.js` | Preenche os tokens e a densidade em `:root` |
+| `js/router.js` | Rotas, regras de acesso e itens de navegação |
+| `js/App.js` | Navegação, tabela rota → tela, saída e tema |
+| `js/views/` | Uma tela por arquivo |
+| `css/base.css` | Todos os estilos |
+
+- **Cores e fontes** vêm só dos 13 tokens de `content/themes.json`.
+- **Espaçamentos** vêm só de `--esp-1` a `--esp-4`; a densidade escolhe um dos dois conjuntos,
+  definidos num único bloco de `base.css`.
+- **Textos**: acrescente a chave a `content/strings.json`, reinicie o servidor e use
+  `t('ui.minha_chave')`. Chave ausente aparece como a própria chave.
+
+Contrato dos módulos em
+[specs/006-ui-shell-auth-quiz/contracts/ui.md](specs/006-ui-shell-auth-quiz/contracts/ui.md).
+
 ## Testar
 
 ```sh
@@ -305,6 +339,11 @@ só com o lock do usuário) e rotas `/api/_test/*` usadas nos testes de isolamen
 `notchlog` não recebe esse define. Em `/mnt/c` (sistema de arquivos do Windows sem a opção
 `metadata`) as permissões POSIX não são guardadas; a suíte detecta isso, avisa e pula só as
 verificações de modo.
+
+A suíte `web_files` percorre os arquivos reais de `web/` contra o servidor: entrega e tipo de cada
+um, referências existentes e locais, estilos só com tokens e textos presentes em `strings.json`.
+O comportamento no navegador é conferido pelo checklist de
+[specs/006-ui-shell-auth-quiz/quickstart.md](specs/006-ui-shell-auth-quiz/quickstart.md).
 
 Para iterar, `NOTCHLOG_SUITES=a,b` roda só as suites com esses nomes (ex.:
 `NOTCHLOG_SUITES=habits_crud,habits_api_crud wsl make test-asan`); os gates usam sempre a
@@ -339,9 +378,9 @@ TSan do gcc 13 aborta com `unexpected memory mapping` em kernels com ASLR de alt
 | `tests/content_fixture.*` | `content/` mínimo e válido em `tmp/`, com troca de arquivos para variantes inválidas |
 | `tests/habits_fixture.*` | storage + auth + habits em `tmp/` com relógio falso, atalhos em JSON, comparação memória × disco e servidor com duas contas |
 | `tests/projects_fixture.*` | Atalhos de projetos e tarefas sobre `habits_fixture`, eventos de `tarefas.log` e comparação memória × disco |
-| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, conteúdo, quiz, configuração, datas, tipos de medida, hábitos (domínio, API, releitura, visões, concorrência), projetos e tarefas (domínio, API, releitura e danos, série de escopo, isolamento, concorrência), concorrência |
+| `tests/test_*.c` | Uma suite por área: HTTP, cookies, limites, JSON, ciclo de vida, saúde, estáticos, arquivos de `web/`, travessia, storage, logs, senhas, sessões, tentativas, API de contas, isolamento, `user-add`, conteúdo, quiz, configuração, datas, tipos de medida, hábitos (domínio, API, releitura, visões, concorrência), projetos e tarefas (domínio, API, releitura e danos, série de escopo, isolamento, concorrência), concorrência |
 | `content/` | Conteúdo editável: textos, temas, presets, quiz e regras |
-| `web/` | Interface (por enquanto, uma página placeholder) |
+| `web/` | Interface em Vue 3 sem build (ver "Interface") |
 | `third_party/` | Monocypher e Vue vendorizados (somente leitura) |
 
 Cada `.h` documenta o propósito do módulo, o contrato de cada função, quem libera a memória e
@@ -353,5 +392,6 @@ Os roteiros manuais (curl, navegador, opções inválidas, contas) estão em
 [specs/001-http-json-core/quickstart.md](specs/001-http-json-core/quickstart.md),
 [specs/002-storage-auth/quickstart.md](specs/002-storage-auth/quickstart.md) ,
 [specs/003-content-quiz-config/quickstart.md](specs/003-content-quiz-config/quickstart.md),
-[specs/004-habits-measures/quickstart.md](specs/004-habits-measures/quickstart.md) e
-[specs/005-projects-tasks/quickstart.md](specs/005-projects-tasks/quickstart.md).
+[specs/004-habits-measures/quickstart.md](specs/004-habits-measures/quickstart.md),
+[specs/005-projects-tasks/quickstart.md](specs/005-projects-tasks/quickstart.md) e
+[specs/006-ui-shell-auth-quiz/quickstart.md](specs/006-ui-shell-auth-quiz/quickstart.md).
