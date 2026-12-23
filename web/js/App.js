@@ -3,23 +3,32 @@ import {
   computed, nextTick, ref, watch, watchEffect,
 } from '/vendor/vue.esm-browser.prod.js';
 import { api, conteudo, encerrarSessao, mensagemDe, sessao, t } from './api.js';
-import { itensNavegacao, rota } from './router.js';
+import { itensNavegacao, parametro, rota } from './router.js';
 import { aplicarTema, previa } from './theme.js';
 import AuthView from './views/AuthView.js';
+import HabitDetailView from './views/HabitDetailView.js';
+import HabitsView from './views/HabitsView.js';
 import PlaceholderView from './views/PlaceholderView.js';
 import QuizView from './views/QuizView.js';
 import SettingsView from './views/SettingsView.js';
+import TodayView from './views/TodayView.js';
 
 const emEspera = (titulo) => ({
   tela: PlaceholderView, titulo, props: () => ({ titulo: t(titulo) }),
 });
 
-// Rota → tela. As specs 007 a 009 trocam emEspera(...) pela tela real.
+// Rota → tela. A spec 009 troca emEspera(...) pela tela real.
 const TELAS = {
   entrar: { tela: AuthView, titulo: 'ui.entrar', props: () => ({ modo: 'entrar' }) },
   cadastro: { tela: AuthView, titulo: 'ui.criar_conta', props: () => ({ modo: 'cadastro' }) },
-  hoje: emEspera('ui.hoje'),
-  habitos: emEspera('ui.habitos'),
+  hoje: { tela: TodayView, titulo: 'ui.hoje' },
+  habitos: { tela: HabitsView, titulo: 'ui.habitos' },
+  habito: {
+    tela: HabitDetailView,
+    titulo: 'habito.titulo',
+    item: 'habitos', // o que a navegação marca como atual
+    props: () => ({ id: parametro.value }),
+  },
   projetos: emEspera('area.projetos'),
   tarefas: emEspera('area.tarefas'),
   quiz: { tela: QuizView, titulo: 'quiz.titulo' },
@@ -29,6 +38,7 @@ const TELAS = {
 export default {
   setup() {
     const atual = computed(() => TELAS[rota.value]);
+    const itemAtual = computed(() => atual.value.item ?? rota.value);
     const itens = computed(() =>
       itensNavegacao(sessao.config).map((nome) => ({ nome, texto: t(TELAS[nome].titulo) })));
 
@@ -58,13 +68,15 @@ export default {
     watchEffect(() => {
       document.title = `${t(atual.value.titulo)} - ${t('app.nome')}`;
     });
-    watch(rota, async () => {
+    watch([rota, parametro], async () => {
       erroSaida.value = null;
       await nextTick();
       document.querySelector('h1')?.focus();
     });
 
-    return { atual, erroSaida, itens, rota, saindo, sair, sessao, t };
+    return {
+      atual, erroSaida, itemAtual, itens, parametro, rota, saindo, sair, sessao, t,
+    };
   },
   template: `
     <header v-if="sessao.ativa" class="topo">
@@ -72,7 +84,7 @@ export default {
       <nav :aria-label="t('ui.navegacao')">
         <ul>
           <li v-for="item in itens" :key="item.nome">
-            <a :href="'#/' + item.nome" :aria-current="item.nome === rota ? 'page' : null">
+            <a :href="'#/' + item.nome" :aria-current="item.nome === itemAtual ? 'page' : null">
               {{ item.texto }}
             </a>
           </li>
@@ -89,7 +101,7 @@ export default {
       <p v-if="sessao.configIlegivel && rota !== 'personalizacao'" class="mensagem" role="status">
         {{ t('erro.config_ilegivel') }}
       </p>
-      <component :is="atual.tela" v-bind="atual.props?.()"></component>
+      <component :is="atual.tela" :key="parametro" v-bind="atual.props?.()"></component>
     </main>
   `,
 };

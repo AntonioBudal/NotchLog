@@ -1,4 +1,4 @@
-// router.js — rotas por hash (#/nome) e regras de acesso.
+// router.js — rotas por hash (#/nome e #/habitos/<id>) e regras de acesso.
 // Tabelas em specs/006-ui-shell-auth-quiz/data-model.md ("Rota" e "Itens de navegação").
 import { ref, watch } from '/vendor/vue.esm-browser.prod.js';
 
@@ -10,6 +10,9 @@ const ITEM_DA_AREA = {
 };
 
 export const rota = ref('');
+export const parametro = ref(null); // id em #/habitos/<id>; null nas demais rotas
+
+const PAGINA_HABITO = /^habitos\/([0-9a-f]{16})$/;
 
 let sessaoAtual = null;
 
@@ -28,7 +31,10 @@ export function destino(nome, sessao) {
   if (!sessao.ativa) return deEntrada ? nome : 'entrar';
   if (deEntrada) return telaInicial(sessao);
   if (nome === 'quiz') return sessao.config ? 'quiz' : 'hoje';
-  return itensNavegacao(sessao.config).includes(nome) ? nome : 'hoje';
+  // "habitos/<id>" vale onde "habitos" vale; outro texto depois da barra cai na lista.
+  const item = nome.startsWith('habitos/') ? 'habitos' : nome;
+  if (!itensNavegacao(sessao.config).includes(item)) return 'hoje';
+  return PAGINA_HABITO.test(nome) ? nome : item;
 }
 
 function aplicar() {
@@ -36,7 +42,9 @@ function aplicar() {
   const permitida = destino(pedida, sessaoAtual);
   // Correções substituem a entrada do histórico, para não prender o botão voltar.
   if (permitida !== pedida) location.replace(`#/${permitida}`);
-  rota.value = permitida;
+  const id = PAGINA_HABITO.exec(permitida)?.[1] ?? null;
+  parametro.value = id;
+  rota.value = id ? 'habito' : permitida;
 }
 
 export function irPara(nome, { substituir = false } = {}) {

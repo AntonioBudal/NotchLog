@@ -1,0 +1,234 @@
+/*
+ * habitos.css — Hoje, Hábitos e página do hábito: linhas planas, entradas na linha e formulário.
+ * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4.
+ */
+
+/* Números, metas e datas alinham pelos algarismos */
+.numero {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Linhas separadas por filetes, sem caixa em volta */
+.linhas {
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.linha {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.linha-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-3);
+}
+.linha-texto {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--esp-3);
+  min-width: 0;
+}
+.nome {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+a.nome:hover {
+  text-decoration: underline;
+}
+.linha-controles {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--esp-1) var(--esp-2);
+  min-width: 0;
+}
+/* Sessão aberta ou erro de preenchimento: a entrada toma a linha inteira */
+.linha-controles:has(form.sessao-aberta),
+.linha-controles:has(.mensagem) {
+  flex-basis: 100%;
+}
+.linha-controles > .registro {
+  min-width: 0;
+}
+.linha-controles:has(form.sessao-aberta) > .registro {
+  flex: 1 1 100%;
+}
+
+/* Ação secundária: sem moldura, legível */
+.linha button.discreto,
+.painel button.discreto,
+.grupo button.discreto,
+.acoes button.discreto {
+  padding: var(--esp-1) var(--esp-2);
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.linha button.discreto:hover,
+.painel button.discreto:hover,
+.grupo button.discreto:hover,
+.acoes button.discreto:hover {
+  border-color: var(--border);
+}
+
+/* Entradas dos tipos de medida */
+.entrada {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-2);
+}
+.entrada input {
+  width: 6rem;
+  padding: var(--esp-1) var(--esp-2);
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+  text-align: right;
+}
+.entrada .mensagem {
+  flex: 1 1 100%;
+}
+.opcoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-1);
+}
+.opcoes button {
+  min-width: 2.25rem;
+  padding: var(--esp-1);
+}
+.opcoes button[aria-pressed="true"] {
+  border-color: var(--text);
+  font-weight: 600;
+}
+.sessao form {
+  gap: var(--esp-3);
+}
+
+/* Correção dos registros do dia */
+.correcao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding-left: var(--esp-3);
+  border-left: 1px solid var(--border);
+  list-style: none;
+}
+.correcao > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-2);
+}
+.correcao > li:has(form.sessao-aberta) > .registro {
+  flex: 1 1 100%;
+}
+
+/* Formulários */
+select {
+  font: inherit;
+  color: inherit;
+}
+.campo select {
+  width: 100%;
+  padding: var(--esp-2);
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.campo label,
+.rotulo {
+  font-weight: 600;
+}
+.campo input[readonly],
+.campo select:disabled {
+  border-color: var(--border);
+  background: none;
+  color: var(--muted);
+  opacity: 1;
+}
+.grupo {
+  display: flex;
+  align-items: flex-end;
+}
+.grupo > .campo {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.grupo > .curto {
+  flex: 0 1 9rem;
+}
+.grupo > .largo {
+  flex: 2 1 14rem;
+}
+/* O ícone nativo de data é preto em qualquer paleta: vira uma seta na cor do texto */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  width: 0.65rem;
+  height: 0.4rem;
+  padding: 0;
+  background: var(--text);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  cursor: pointer;
+}
+.grupo > .mensagem,
+.grupo > .acoes {
+  flex: 1 1 100%;
+}
+.definicao {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--esp-3);
+}
+.definicao > fieldset,
+.sessao fieldset {
+  padding-bottom: var(--esp-3);
+  border-bottom: 1px solid var(--border);
+}
+.definicao > button,
+.painel > button {
+  align-self: flex-start;
+}
+.painel {
+  padding: var(--esp-3) 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Última confirmação: a altura reservada evita que a lista se mova */
+.aviso {
+  min-height: 1.5em;
+}
+
+/* Celular: a entrada que não couber desce para a própria linha; alvos de ao menos 44px */
+@media (max-width: 639.98px) {
+  .linha-texto {
+    flex-basis: 9rem;
+  }
+  .linha-controles {
+    justify-content: flex-start;
+  }
+  .entrada input,
+  .campo select {
+    min-height: 44px;
+  }
+  .opcoes button {
+    min-width: 44px;
+  }
+  .nome {
+    min-height: 44px;
+  }
+  span.nome {
+    display: inline-flex;
+    align-items: center;
+  }
+}

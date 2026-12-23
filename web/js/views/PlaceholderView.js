@@ -1,4 +1,4 @@
-// PlaceholderView.js — estado de espera das áreas cujas telas chegam nas specs 007 a 009.
+// PlaceholderView.js — estado de espera das áreas cujas telas chegam na spec 009.
 import { t } from '../api.js';
 
 export default {

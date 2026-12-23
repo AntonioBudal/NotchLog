@@ -6,8 +6,8 @@ Monocypher vendorizado) e o frontend é Vue 3 sem etapa de build.
 
 Esta versão traz o servidor HTTP/1.1 local com a API completa (contas, conteúdo editável,
 configuração, hábitos, projetos e tarefas, tudo gravado em texto legível) e a base da
-interface: entrada e cadastro, navegação, quiz inicial, personalização e temas. As telas Hoje,
-Hábitos, Projetos e Tarefas ainda mostram só um estado de espera.
+interface: entrada e cadastro, navegação, quiz inicial, personalização, temas, Hoje e Hábitos. As
+telas Projetos e Tarefas e o histórico de cada hábito ainda mostram só um estado de espera.
 
 ## Requisitos
 
@@ -294,7 +294,10 @@ Tudo vem do próprio servidor, sem pedidos a outros endereços.
 | Rota | Tela |
 |---|---|
 | `#/entrar`, `#/cadastro` | Entrada e criação de conta |
-| `#/hoje`, `#/habitos`, `#/projetos`, `#/tarefas` | Áreas (por enquanto, estado de espera) |
+| `#/hoje` | Hábitos esperados, livres e a perder e tarefas previstas; registro, correção e outra data |
+| `#/habitos` | Criar, editar, arquivar e desarquivar hábitos |
+| `#/habitos/<id>` | Página de um hábito (o histórico chega na spec 008) |
+| `#/projetos`, `#/tarefas` | Áreas (por enquanto, estado de espera) |
 | `#/quiz` | Quiz inicial e sua repetição, com prévia do que será substituído |
 | `#/personalizacao` | Áreas (ordem, visibilidade, visualização) e tema |
 
@@ -309,17 +312,26 @@ recarregar, sem bloquear a navegação.
 | `js/theme.js` | Preenche os tokens e a densidade em `:root` |
 | `js/router.js` | Rotas, regras de acesso e itens de navegação |
 | `js/App.js` | Navegação, tabela rota → tela, saída e tema |
+| `js/dates.js`, `js/numbers.js` | Data local (nunca UTC) e números em pt-BR, sem separador de milhar |
+| `js/habits.js` | Áreas visíveis e textos de frequência e meta |
+| `js/measures/` | Um módulo por tipo de medida e a tabela central, `index.js` |
+| `js/components/` | `HabitRow.js` (linha de Hoje) e `HabitForm.js` (criar e editar) |
 | `js/views/` | Uma tela por arquivo |
-| `css/base.css` | Todos os estilos |
+| `css/base.css` | Estilos comuns a todas as telas |
+| `css/habitos.css` | Linhas, entradas e formulário de Hoje e Hábitos |
 
 - **Cores e fontes** vêm só dos 13 tokens de `content/themes.json`.
 - **Espaçamentos** vêm só de `--esp-1` a `--esp-4`; a densidade escolhe um dos dois conjuntos,
   definidos num único bloco de `base.css`.
 - **Textos**: acrescente a chave a `content/strings.json`, reinicie o servidor e use
   `t('ui.minha_chave')`. Chave ausente aparece como a própria chave.
+- **Tipo de medida novo** (depois do tipo em `src/`): crie `js/measures/<nome>.js`, acrescente a
+  importação e uma linha à tabela de `js/measures/index.js` e os textos `medida.…`. Nenhuma tela
+  muda: elas só conhecem os tipos pela tabela.
 
 Contrato dos módulos em
-[specs/006-ui-shell-auth-quiz/contracts/ui.md](specs/006-ui-shell-auth-quiz/contracts/ui.md).
+[specs/006-ui-shell-auth-quiz/contracts/ui.md](specs/006-ui-shell-auth-quiz/contracts/ui.md) e
+[specs/007-ui-today-habits/contracts/ui.md](specs/007-ui-today-habits/contracts/ui.md).
 
 ## Testar
 
@@ -341,9 +353,12 @@ só com o lock do usuário) e rotas `/api/_test/*` usadas nos testes de isolamen
 verificações de modo.
 
 A suíte `web_files` percorre os arquivos reais de `web/` contra o servidor: entrega e tipo de cada
-um, referências existentes e locais, estilos só com tokens e textos presentes em `strings.json`.
-O comportamento no navegador é conferido pelo checklist de
-[specs/006-ui-shell-auth-quiz/quickstart.md](specs/006-ui-shell-auth-quiz/quickstart.md).
+um, referências existentes e locais, estilos só com tokens, sem sombra, gradiente nem animação, e
+textos presentes em `strings.json`. A suíte `web_measures` exige, para cada tipo de medida do
+servidor, o módulo, a linha na tabela e o nome em `strings.json`. O comportamento no navegador é
+conferido pelos checklists de
+[specs/006-ui-shell-auth-quiz/quickstart.md](specs/006-ui-shell-auth-quiz/quickstart.md) e
+[specs/007-ui-today-habits/quickstart.md](specs/007-ui-today-habits/quickstart.md).
 
 Para iterar, `NOTCHLOG_SUITES=a,b` roda só as suites com esses nomes (ex.:
 `NOTCHLOG_SUITES=habits_crud,habits_api_crud wsl make test-asan`); os gates usam sempre a

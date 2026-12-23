@@ -16,6 +16,23 @@ const MENSAGENS = {
   config_unreadable: 'erro.config_ilegivel',
   rede: 'erro.rede',
   unauthenticated: 'erro.sessao',
+  habit_locked: 'erro.habito_travado',
+  habit_archived: 'erro.habito_arquivado',
+  habit_not_found: 'erro.habito_inexistente',
+  entry_deleted: 'erro.registro_inexistente',
+  entry_not_found: 'erro.registro_inexistente',
+  task_not_found: 'erro.tarefa_inexistente',
+  limit_reached: 'erro.limite',
+  habits_unreadable: 'erro.dados_ilegiveis',
+  entries_unreadable: 'erro.dados_ilegiveis',
+  projects_unreadable: 'erro.dados_ilegiveis',
+  tasks_unreadable: 'erro.dados_ilegiveis',
+  invalid_name: 'erro.nome_habito',
+  invalid_params: 'erro.parametros',
+  invalid_frequency: 'erro.frequencia',
+  invalid_goal: 'erro.meta',
+  invalid_value: 'erro.valor',
+  invalid_date: 'erro.data',
 };
 
 export class ApiErro extends Error {
@@ -112,4 +129,15 @@ export function t(chave, valores = {}) {
 export function mensagemDe(erro) {
   if (erro.codigo === 'cancelada') return null;
   return t(MENSAGENS[erro.codigo] ?? 'erro.generico', { segundos: erro.espera ?? 1 });
+}
+
+// Recusas que indicam mudança feita em outra aba ou aparelho: quem chama informa e relê.
+export function desatualizado(erro) {
+  return (erro.status === 404 || erro.status === 409) && erro.codigo !== 'limit_reached';
+}
+
+// Depois de gravar, quem chamou recusa novos envios por este tempo: o segundo clique de um clique
+// duplo cairia no botão que acabou de aparecer, ou de subir, para o mesmo lugar.
+export function pausa() {
+  return new Promise((pronto) => { setTimeout(pronto, 400); });
 }

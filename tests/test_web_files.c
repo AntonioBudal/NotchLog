@@ -7,8 +7,12 @@
  *   1. 200, tipo de conteúdo e corpo idêntico ao arquivo;
  *   2. toda referência é local e responde 200;
  *   3. nenhum endereço externo;
- *   4. .css sem cor literal, sem @import nem animação, e font-family só por var(--font-...);
- *   5. toda chave literal de texto ('ui.…', 'erro.…', 'quiz.…', 'app.…') existe em strings.json.
+ *   4. .css sem cor literal, sem @import, animação, gradiente nem sombra, e font-family só por
+ *      var(--font-...);
+ *   5. toda chave literal de texto ('ui.…', 'erro.…', 'hoje.…' etc.) existe em strings.json. Por
+ *      isso, atributos de template não podem ser só uma expressão como "habito.id".
+ * web_measures: todo tipo de medida do servidor tem módulo em web/js/measures/, importado e listado
+ * em index.js, e o texto medida.<nome>.
  *
  * Limites da extração: atributos HTML sem aspas não são vistos, e comentários não são pulados.
  */
@@ -23,6 +27,7 @@
 #include "content.h"
 #include "fixtures.h"
 #include "harness.h"
+#include "measures.h"
 #include "net_util.h"
 #include "server.h"
 
@@ -313,7 +318,7 @@ static void apagar_comentarios(char *css) {
 
 static void confere_estilos(const char *caminho, char *css) {
     static const char *const proibidos[] = {"#", "rgb", "hsl", "@import", "@keyframes",
-                                            "animation"};
+                                            "animation", "gradient"};
     apagar_comentarios(css);
     for (size_t i = 0; i < sizeof proibidos / sizeof proibidos[0]; i++)
         confere(strstr(css, proibidos[i]) == NULL, "%s: \"%s\" não é permitido", caminho,
@@ -324,11 +329,21 @@ static void confere_estilos(const char *caminho, char *css) {
         confere(strncmp(p, "var(--font-", 11) == 0, "%s: font-family fora dos tokens: %.40s",
                 caminho, p);
     }
+    for (const char *p = css; (p = strstr(p, "box-shadow")) != NULL;) {
+        p = pula_espacos(p + strlen("box-shadow"));
+        if (*p == ':') p = pula_espacos(p + 1);
+        size_t len = strncmp(p, "none", 4) == 0 ? 4 : 0;
+        const char *fim = pula_espacos(p + len);
+        confere(len > 0 && (*fim == ';' || *fim == '}'), "%s: box-shadow não é permitido: %.40s",
+                caminho, p);
+    }
 }
 
-/* Chaves inteiras entre aspas; 'area.' + id e semelhantes ficam para o checklist manual. */
+/* Chaves inteiras entre aspas; 'area.' + id, 'habito.dia_' + dia e semelhantes ficam para o
+ * checklist manual. */
 static void confere_textos(const contexto *cx, const char *caminho, const char *js) {
-    static const char *const prefixos[] = {"ui.", "erro.", "quiz.", "app."};
+    static const char *const prefixos[] = {"ui.",   "erro.",   "quiz.",  "app.",
+                                           "hoje.", "habito.", "medida."};
     for (const char *p = js; *p; p++) {
         if (*p != '\'' && *p != '"') continue;
         for (size_t i = 0; i < sizeof prefixos / sizeof prefixos[0]; i++) {
@@ -336,6 +351,7 @@ static void confere_textos(const contexto *cx, const char *caminho, const char *
             if (strncmp(p + 1, prefixos[i], pre) != 0) continue;
             size_t len = strspn(p + 1, "abcdefghijklmnopqrstuvwxyz0123456789_.");
             if (len == pre || p[1 + len] != *p || len > CONTENT_KEY_MAX) continue;
+            if (p[len] == '_') continue; /* prefixo de 'habito.dia_' + dia */
             char chave[CONTENT_KEY_MAX + 1];
             memcpy(chave, p + 1, len);
             chave[len] = '\0';
@@ -424,5 +440,42 @@ SUITE(web_files) {
         free(vue);
         server_stop(s);
     }
+    content_free(ct);
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* web_measures                                                                         */
+
+/* true se a tabela `medidas` tem uma linha só com "<nome>,": comentada ou ausente, não conta. */
+static bool listada(const char *index, const char *nome) {
+    const char *tabela = strstr(index, "export const medidas = [");
+    const char *fim = tabela ? strchr(tabela, ']') : NULL;
+    char linha[REF_LEN];
+    snprintf(linha, sizeof linha, "\n  %s,\n", nome);
+    const char *p = tabela ? strstr(tabela, linha) : NULL;
+    return p != NULL && p < fim;
+}
+
+SUITE(web_measures) {
+    char err[256] = "";
+    content *ct = NULL;
+    CHECK_INT_EQ(content_load("content", &ct, err, sizeof err), 0);
+    size_t len = 0;
+    char *index = fx_read_file(WEB_ROOT "/js/measures/index.js", &len);
+    CHECK(index != NULL);
+    CHECK(measure_count() > 0);
+    for (size_t i = 0; ct != NULL && index != NULL && i < measure_count(); i++) {
+        const char *nome = measure_at(i)->nome;
+        char s[REF_LEN];
+        struct stat st;
+        snprintf(s, sizeof s, WEB_ROOT "/js/measures/%s.js", nome);
+        confere(stat(s, &st) == 0, "tipo \"%s\": falta %s", nome, s);
+        snprintf(s, sizeof s, "\nimport %s from './%s.js';", nome, nome);
+        confere(strstr(index, s) != NULL, "tipo \"%s\": não importado em measures/index.js", nome);
+        confere(listada(index, nome), "tipo \"%s\": fora da tabela de measures/index.js", nome);
+        snprintf(s, sizeof s, "medida.%s", nome);
+        confere(content_text(ct, s) != NULL, "tipo \"%s\": texto \"%s\" ausente", nome, s);
+    }
+    free(index);
     content_free(ct);
 }

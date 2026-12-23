@@ -1,0 +1,33 @@
+// dates.js — datas do calendário local, em YYYY-MM-DD. Nada aqui passa por UTC.
+const doisDigitos = (n) => String(n).padStart(2, '0');
+
+// Meio-dia: existe em todo fuso, mesmo quando o horário de verão começa à meia-noite.
+function paraData(texto) {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto ?? '');
+  if (!partes) return null;
+  const [ano, mes, dia] = partes.slice(1).map(Number);
+  const data = new Date(2000, 0, 1, 12);
+  data.setFullYear(ano, mes - 1, dia);
+  return data.getMonth() === mes - 1 && data.getDate() === dia ? data : null;
+}
+
+export function dataLocal(agora = new Date()) {
+  const ano = String(agora.getFullYear()).padStart(4, '0');
+  return `${ano}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}`;
+}
+
+export function msAteVirada(agora = new Date()) {
+  return new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1) - agora;
+}
+
+export function dataValida(texto) {
+  return paraData(texto) !== null;
+}
+
+export function formatarData(texto) {
+  const data = paraData(texto);
+  if (!data) return texto;
+  return new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(data);
+}

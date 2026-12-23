@@ -89,6 +89,7 @@ SUITE(health);
 SUITE(static);
 SUITE(web_refs);
 SUITE(web_files);
+SUITE(web_measures);
 SUITE(traversal);
 SUITE(limits_server);
 SUITE(concurrency);
@@ -174,6 +175,7 @@ static const struct {
     {"static", suite_static},
     {"web_refs", suite_web_refs},
     {"web_files", suite_web_files},
+    {"web_measures", suite_web_measures},
     {"traversal", suite_traversal},
     {"limits_server", suite_limits_server},
     {"concurrency", suite_concurrency},
