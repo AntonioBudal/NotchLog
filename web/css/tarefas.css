@@ -1,0 +1,40 @@
+/*
+ * tarefas.css — linhas de tarefas (TaskList.js). As abas ficam em abas.css.
+ * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4.
+ */
+
+/* Linhas: faixa inteira, com o losango da situação à esquerda */
+.tarefas > .linha {
+  padding: var(--esp-2);
+  border-left: 2px solid transparent;
+}
+.tarefas > .linha:hover {
+  border-left-color: var(--muted);
+  background: var(--surface);
+}
+.tarefas .linha-topo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.tarefas .icone {
+  width: 0.7rem;
+  height: 0.7rem;
+  color: var(--muted);
+}
+.tarefas > .linha:hover .icone {
+  color: var(--text);
+}
+
+@media (max-width: 639.98px) {
+  .tarefas .linha-topo {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  /* Na altura do título, que tem 44px */
+  .tarefas .linha-topo > .icone {
+    align-self: start;
+    margin-top: calc((44px - 0.7rem) / 2);
+  }
+  .tarefas .linha-controles {
+    grid-column: 2;
+  }
+}

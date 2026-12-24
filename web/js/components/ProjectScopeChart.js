@@ -199,7 +199,7 @@ export default {
         </div>
       </template>
       <p v-if="!dados && !erro" role="status">{{ t('ui.carregando') }}</p>
-      <p v-if="dados && !temSerie">{{ t('projeto.sem_tarefas') }}</p>
+      <p v-if="dados && !temSerie" class="vazio">{{ t('projeto.sem_tarefas') }}</p>
       <div ref="moldura" class="moldura">
         <div v-if="temSerie && largura > 0" class="grafico" tabindex="0" role="slider"
           :aria-label="nome" aria-describedby="escopo-resumo" aria-valuemin="1"

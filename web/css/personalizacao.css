@@ -1,0 +1,137 @@
+/*
+ * personalizacao.css — Personalização: slots das áreas, cartões de tema e as amostras deles. As
+ * molduras dos cartões e dos slots estão em molduras.css.
+ * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4.
+ */
+
+/* Áreas: número, emblema e nome; ordem e visibilidade no alto, à direita; visualização embaixo */
+.slot.area {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  row-gap: var(--esp-2);
+}
+.slot.area .nome::after {
+  content: none;
+}
+.slot.area > .slot-controles {
+  align-self: start;
+}
+.slot.area > .area-visao {
+  grid-column: 3 / -1;
+}
+.slot.area > p.area-visao {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-1);
+  font-size: 0.85rem;
+}
+.slot.area .segmentado {
+  align-self: flex-start;
+}
+.slot.oculta > :is(.emblema, .nome) {
+  color: var(--muted);
+}
+/* Entre áreas, um só losango, no meio do filete */
+.slot.area:not(:last-child)::before {
+  left: calc(50% - 3.5px);
+}
+.slot.area:not(:last-child)::after {
+  content: none;
+}
+
+/* Tema: três cartões, um por escolha */
+.cartoes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--esp-3);
+}
+.cartoes > .chanfro {
+  display: flex;
+}
+.cartoes .chanfro-corpo {
+  flex: 1;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+}
+.cartoes legend {
+  float: left;
+  width: 100%;
+  border-bottom: 1px solid var(--border);
+}
+.cartoes .opcao {
+  width: 100%;
+  line-height: 1.3;
+}
+.amostra {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+.tons {
+  border: 1px solid var(--muted);
+}
+.tons > span {
+  width: 9px;
+  height: 16px;
+  background: var(--bg);
+}
+.tons > :nth-child(2) {
+  background: var(--surface);
+}
+.tons > :nth-child(3) {
+  background: var(--muted);
+}
+.tons > :nth-child(4) {
+  background: var(--accent);
+}
+.tons > :nth-child(5) {
+  background: var(--text);
+}
+.letra {
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.letra > span {
+  font-family: var(--font-body);
+}
+.opcao:has(:checked) > .letra {
+  color: var(--text);
+}
+.barras {
+  flex-direction: column;
+  width: 28px;
+}
+.barras > span {
+  height: 2px;
+  background: var(--muted);
+}
+.barras.compacta {
+  gap: 2px;
+}
+.barras.espacada {
+  gap: 6px;
+}
+.opcao:has(:checked) > .barras > span {
+  background: var(--text);
+}
+
+/* Refazer o quiz fica longe de Salvar e Cancelar */
+.acoes > .a-parte {
+  margin-left: auto;
+}
+
+@media (max-width: 639.98px) {
+  .slot.area {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  .slot.area > :is(.slot-controles, .area-visao) {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+  .slot.area .segmentado {
+    align-self: stretch;
+  }
+  .cartoes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

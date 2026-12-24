@@ -1,11 +1,14 @@
 /*
- * base.css — estilos da interface.
+ * base.css — densidade, tipografia, botões, abas, caixas e mensagens.
  * Cores e fontes vêm só dos tokens de content/themes.json, preenchidos em :root por theme.js.
  * Espaçamentos vêm só de --esp-1 a --esp-4, definidos no bloco abaixo conforme a densidade.
+ * Geometria: cantos retos, filetes de 1px e nenhuma sombra.
  */
 
-/* Densidade: os dois únicos conjuntos de espaçamento. */
+/* Densidade: os dois únicos conjuntos de espaçamento. A serifa de títulos é a única fonte fora dos
+   temas: uma pilha local, sem arquivo a carregar. */
 :root {
+  --font-display: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
   --esp-1: 0.25rem;
   --esp-2: 0.5rem;
   --esp-3: 0.75rem;
@@ -23,15 +26,18 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  scrollbar-width: thin;
 }
 html {
   background: var(--bg);
+  scrollbar-color: var(--border) transparent;
 }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -46,22 +52,49 @@ fieldset {
   margin: 0;
   padding: 0;
 }
+/* Título de tela: serifa em versaletes sobre um filete, igual em todas. A forma curta de
+   font-variant apaga o alinhamento dos números, por isso ele é repetido */
 h1 {
-  font-size: 1.5rem;
-  line-height: 1.25;
-}
-h2 {
-  font-size: 1.15rem;
+  padding-bottom: var(--esp-2);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-variant: small-caps lining-nums tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   line-height: 1.25;
 }
 a {
   color: var(--accent);
 }
 
+/* Micro-rótulos: nomeiam seções, campos e dados */
+h2,
+legend,
+dt,
+.rotulo,
+.campo label,
+.ficha-topo {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+section > h2 {
+  padding-bottom: var(--esp-1);
+  border-bottom: 1px solid var(--border);
+}
+/* Unidades e nomes escritos pela pessoa ficam como ela escreveu: "mL" não é "ML" */
+.literal,
+.campo label.literal {
+  text-transform: none;
+}
+
 /* Estrutura: uma coluna; o espaço entre irmãos vem do gap */
-main,
-.topo {
-  max-width: 44rem;
+main {
+  max-width: 48rem;
   margin: 0 auto;
   padding: var(--esp-4) var(--esp-3);
 }
@@ -74,10 +107,17 @@ section {
   align-items: stretch;
   gap: var(--esp-4);
 }
+main > div,
+form,
+section {
+  min-width: 0;
+}
 section {
   gap: var(--esp-3);
 }
-main > button {
+main > button,
+section > button,
+.estreito button {
   align-self: flex-start;
 }
 .estreito {
@@ -86,141 +126,55 @@ main > button {
   gap: var(--esp-3);
 }
 
-/* Navegação */
-.topo {
-  padding-bottom: var(--esp-2);
-  border-bottom: 1px solid var(--border);
-}
-.marca {
-  font-weight: 600;
-}
-nav ul {
+/* Controles próprios de uma tela, logo abaixo do título dela */
+.subtopo {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--esp-1) var(--esp-3);
-  list-style: none;
-}
-nav a,
-nav button.discreto {
-  display: inline-flex;
   align-items: center;
-  padding: var(--esp-1) 0;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  color: var(--text);
-  text-decoration: none;
-}
-nav a:hover,
-nav button.discreto:hover {
-  border-bottom-color: var(--border);
-}
-nav a[aria-current="page"] {
-  border-bottom-color: var(--accent);
-  font-weight: 600;
+  justify-content: space-between;
+  gap: var(--esp-2) var(--esp-3);
 }
 
-/* Campos e botões */
-input,
-button {
-  font: inherit;
-  color: inherit;
-}
-.campo {
-  display: flex;
-  flex-direction: column;
-  gap: var(--esp-1);
-}
-.campo input {
-  width: 100%;
-  padding: var(--esp-2);
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-  background: var(--surface);
-}
+/* Botões: o comum é secundário; o principal é a única superfície cheia */
 button {
   padding: var(--esp-1) var(--esp-3);
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-  background: var(--surface);
-  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: var(--cursor-acao);
+}
+button:hover {
+  border-color: var(--muted);
 }
 button.principal {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--surface);
 }
-.estreito button {
-  align-self: flex-start;
+button.principal:hover {
+  border-color: var(--text);
+}
+/* Destrutivo: o peso vem do contorno e do texto, nunca de cor de alarme */
+button.destrutivo {
+  border-color: var(--text);
+  font-weight: 600;
+}
+button.discreto {
+  padding: var(--esp-1) var(--esp-2);
+  border-color: transparent;
+  color: var(--muted);
+}
+button.discreto:hover {
+  border-color: var(--border);
+  color: var(--text);
 }
 button:disabled,
 button[aria-disabled="true"] {
   opacity: 0.55;
-  cursor: default;
-}
-fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: var(--esp-1);
-  min-width: 0;
-  border: 0;
-}
-legend {
-  padding: 0 0 var(--esp-1);
-  font-weight: 600;
-}
-.em-linha {
-  flex-flow: row wrap;
-  gap: var(--esp-1) var(--esp-3);
-}
-.opcao {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--esp-2);
-  cursor: pointer;
-}
-.opcao input {
-  flex: none;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin: 0;
-}
-
-/* Marcação desenhada com os tokens: a nativa ignora a paleta e fica branca no tema escuro */
-@media not (forced-colors: active) {
-  .opcao input {
-    display: grid;
-    place-content: center;
-    appearance: none;
-    border: 1px solid var(--muted);
-    border-radius: 3px;
-    background: var(--surface);
-  }
-  .opcao input[type="radio"] {
-    border-radius: 50%;
-  }
-  .opcao input:checked {
-    border-color: var(--accent);
-  }
-  .opcao input:checked::before {
-    content: "";
-    width: 0.65rem;
-    height: 0.65rem;
-    border-radius: inherit;
-    background: var(--accent);
-  }
-  .opcao input[type="checkbox"]:checked {
-    background: var(--accent);
-  }
-  .opcao input[type="checkbox"]:checked::before {
-    border-radius: 0;
-    background: var(--surface);
-    clip-path: polygon(14% 44%, 0 60%, 40% 96%, 100% 18%, 84% 6%, 38% 66%);
-  }
-  .opcao input:disabled {
-    opacity: 0.55;
-  }
+  cursor: var(--cursor-padrao);
 }
 .acoes {
   display: flex;
@@ -229,10 +183,94 @@ legend {
   gap: var(--esp-2) var(--esp-3);
 }
 
-/* Listas */
+/* Abas: uma caixa só, dividida por filetes; a atual tem a borda inferior marcada */
+.alternador {
+  display: inline-flex;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow-wrap: break-word;
+}
+.alternador button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  line-height: 1.3;
+}
+.alternador button + button {
+  border-left: 1px solid var(--border);
+}
+.alternador button:hover {
+  color: var(--text);
+}
+.alternador button[aria-pressed="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+/* Caixas: <details>, ou um botão com aria-expanded e a classe .aberta */
+.caixa {
+  min-width: 0;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.caixa[open],
+.caixa.aberta {
+  border-left: 2px solid var(--accent);
+  background: none;
+}
+.caixa-topo {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  width: 100%;
+  padding: var(--esp-2) var(--esp-3);
+  border: 0;
+  background: var(--surface);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+  list-style: none;
+  cursor: var(--cursor-acao);
+}
+.caixa-topo::-webkit-details-marker {
+  display: none;
+}
+.caixa-topo::before {
+  flex: none;
+  width: 0.9em;
+  color: var(--muted);
+  font-size: 1.15em;
+  line-height: 1;
+  content: "▸";
+  content: "▸" / "";
+}
+.caixa[open] > .caixa-topo,
+.caixa.aberta > .caixa-topo {
+  border-bottom: 1px solid var(--border);
+}
+.caixa[open] > .caixa-topo::before,
+.caixa.aberta > .caixa-topo::before {
+  content: "▾";
+  content: "▾" / "";
+}
+.caixa-topo:hover::before,
+.caixa-topo:hover h2 {
+  color: var(--text);
+}
+.contagem {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.caixa-corpo {
+  padding: var(--esp-3);
+}
+
+/* Listas e dados */
 .lista {
   border: 1px solid var(--border);
-  border-radius: 4px;
   background: var(--surface);
   list-style: none;
 }
@@ -247,27 +285,59 @@ legend {
 }
 dl > div {
   display: flex;
+  align-items: baseline;
   gap: var(--esp-2);
 }
 dt {
   flex: none;
-  color: var(--muted);
+}
+.dados > div {
+  padding: var(--esp-1) 0;
+  border-bottom: 1px solid var(--border);
+}
+.dados dt {
+  width: 9rem;
 }
 
 /* Mensagens: texto comum, sem cor de alarme */
 .mensagem {
   padding: var(--esp-2) var(--esp-3);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--muted);
+  border-left: 2px solid var(--muted);
   background: var(--surface);
+}
+.vazio {
+  padding: var(--esp-3);
+  border: 1px dashed var(--border);
+  color: var(--muted);
 }
 .apoio {
   color: var(--muted);
 }
 
+/* Confirmação: linha dupla no alto, sobre a página escurecida (preto a 45%) */
+.confirmacao {
+  width: min(28rem, calc(100% - 2 * var(--esp-3)));
+  padding: var(--esp-4);
+  border: 1px solid var(--border);
+  border-top: 4px double var(--muted);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.confirmacao[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-4);
+}
+.confirmacao::backdrop {
+  background: black;
+  opacity: 0.45;
+}
+
 /* Foco visível; títulos só recebem foco por código, ao trocar de tela */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
 [tabindex="-1"]:focus {
@@ -277,15 +347,24 @@ dt {
 /* Celular: alvos de toque de ao menos 44px */
 @media (max-width: 639.98px) {
   button,
-  nav a,
-  nav button.discreto,
-  main a,
-  .campo input,
-  .opcao {
+  .caixa-topo,
+  main a {
     min-height: 44px;
   }
   main a {
     display: inline-flex;
     align-items: center;
+  }
+  .subtopo > .alternador {
+    display: flex;
+    flex: 1 1 100%;
+  }
+  .subtopo > .alternador button {
+    flex: 1 1 auto;
+    padding: var(--esp-1);
+    font-size: 0.8rem;
+  }
+  .dados dt {
+    width: 7.5rem;
   }
 }

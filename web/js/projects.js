@@ -1,5 +1,7 @@
 // projects.js — o que Projetos, página do projeto, tarefas, hábitos e Hoje têm em comum.
-import { t } from './api.js';
+import { reactive } from '/vendor/vue.esm-browser.prod.js';
+import { api, t } from './api.js';
+import { areasVisiveis } from './habits.js';
 
 export const STATUS_PROJETO = ['ativo', 'concluido', 'abandonado'];
 
@@ -36,4 +38,24 @@ export function textoPrazo(dias) {
 
 export function atraso(dias) {
   return dias === 1 ? t('hoje.atraso_um') : t('hoje.atraso', { dias });
+}
+
+// Forma curta, como nos slots de projetos; vai sempre com a frase inteira de atraso().
+export const atrasoCurto = (dias) => `${dias}d`;
+
+// Nomes dos projetos a que os hábitos de uma tela estão ligados. São só um complemento: com a área
+// Projetos oculta ou a lista ilegível, o hábito aparece sem o vínculo.
+export function nomesDeProjeto() {
+  const nomes = reactive(new Map());
+  return {
+    nomeDoProjeto: ({ projeto_id: id }) => nomes.get(id) ?? null,
+    async lerNomes(habitos) {
+      if (!areasVisiveis().includes('projetos')) return;
+      if (habitos.every(({ projeto_id: id }) => !id || nomes.has(id))) return;
+      try {
+        const { projetos } = await api('GET', '/api/projects');
+        for (const { id, nome } of projetos) nomes.set(id, nome);
+      } catch { /* sem os nomes */ }
+    },
+  };
 }

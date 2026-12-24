@@ -14,15 +14,20 @@ export const previa = reactive({ tema: null });
 const escolher = (lista, id, padrao) =>
   lista.find((item) => item.id === id) ?? lista.find((item) => item.id === padrao);
 
+// Preenche os tokens de um elemento; o que ele contém passa a usá-los. Chaves fora de TOKENS são
+// ignoradas.
+export function aplicarTokens(elemento, valores) {
+  for (const token of TOKENS) elemento.style.setProperty(token, valores[token] ?? '');
+}
+
 export function aplicarTema(conteudo, tema) {
   const { temas, fontes, densidades, padrao } = conteudo;
   const paleta = escolher(temas, tema.paleta, padrao.paleta);
   const fonte = escolher(fontes, tema.fonte, padrao.fonte);
   const densidade = escolher(densidades, tema.densidade, padrao.densidade);
 
-  // A fonte escolhida prevalece sobre a da paleta. Chaves fora de TOKENS são ignoradas.
-  const valores = { ...paleta.tokens, ...fonte.tokens };
+  // A fonte escolhida prevalece sobre a da paleta.
   const raiz = document.documentElement;
-  for (const token of TOKENS) raiz.style.setProperty(token, valores[token] ?? '');
+  aplicarTokens(raiz, { ...paleta.tokens, ...fonte.tokens });
   raiz.dataset.densidade = densidade.id;
 }

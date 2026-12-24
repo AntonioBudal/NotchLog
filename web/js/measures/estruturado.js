@@ -3,6 +3,7 @@
 // que já tinham são mantidos na correção.
 import { computed, nextTick, reactive, ref, useId } from '/vendor/vue.esm-browser.prod.js';
 import { t } from '../api.js';
+import SelectBox from '../components/SelectBox.js';
 import { formatarNumero, lerNumero } from '../numbers.js';
 
 const ITENS_MAX = 100;
@@ -162,7 +163,7 @@ const Entrada = {
           </div>
           <div v-for="(campo, n) in campos" :key="campo.nome" class="campo"
             :class="campo.tipo === 'numero' ? 'curto' : 'largo'">
-            <label :for="id + '-' + item.chave + '-' + n">
+            <label :for="id + '-' + item.chave + '-' + n" class="literal">
               {{ campo.nome }}<template v-if="campo.unidade"> ({{ campo.unidade }})</template>
             </label>
             <input :id="id + '-' + item.chave + '-' + n" type="text" autocomplete="off"
@@ -203,6 +204,7 @@ function abrirCampo({ nome = '', tipo = 'numero', unidade = '', oculto = false }
 }
 
 const Parametros = {
+  components: { SelectBox },
   props: {
     rascunho: { type: Object, required: true },
     travado: Boolean,
@@ -265,11 +267,13 @@ const Parametros = {
         </div>
         <div class="campo">
           <label :for="'campo-tipo-' + campo.chave">{{ t('medida.campo_tipo') }}</label>
-          <select :id="'campo-tipo-' + campo.chave" v-model="campo.tipo" :disabled="preso(campo)"
-            :aria-describedby="descricao(indice, campo)">
-            <option value="numero">{{ t('medida.campo_numero') }}</option>
-            <option value="texto">{{ t('medida.campo_texto') }}</option>
-          </select>
+          <SelectBox>
+            <select :id="'campo-tipo-' + campo.chave" v-model="campo.tipo" :disabled="preso(campo)"
+              :aria-describedby="descricao(indice, campo)">
+              <option value="numero">{{ t('medida.campo_numero') }}</option>
+              <option value="texto">{{ t('medida.campo_texto') }}</option>
+            </select>
+          </SelectBox>
         </div>
         <div v-if="campo.tipo === 'numero'" class="campo">
           <label :for="'campo-unidade-' + campo.chave">{{ t('medida.unidade_opcional') }}</label>

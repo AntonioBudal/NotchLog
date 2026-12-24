@@ -6,6 +6,8 @@ import {
 import {
   api, desatualizado, mensagemDe, pausa, t,
 } from '../api.js';
+import ConfirmDialog from '../components/ConfirmDialog.js';
+import DossierField from '../components/DossierField.js';
 import { dataLocal, dataValida } from '../dates.js';
 import { medidaDe } from '../measures/index.js';
 import { usarConsulta } from './consulta.js';
@@ -14,6 +16,7 @@ const POR_VEZ = 200;
 const NOTA_MAX = 2000;
 
 export default {
+  components: { ConfirmDialog, DossierField },
   props: {
     habito: { type: Object, required: true },
     hoje: { type: String, required: true },
@@ -238,7 +241,7 @@ export default {
       </template>
       <p v-if="!dados && !erro" role="status">{{ t('ui.carregando') }}</p>
       <template v-if="dados">
-        <p v-if="total === 0" role="status">
+        <p v-if="total === 0" class="vazio" role="status">
           {{ t(filtrado ? 'historico.sem_dados' : 'historico.nenhum') }}
         </p>
         <template v-else>
@@ -262,13 +265,15 @@ export default {
                   embutida :habito="habito" :valor="aberta.registro.valor" :enviando="enviando"
                   :rotulo="rotulo(aberta)" @confirmar="salvar" @cancelar="cancelar"></component>
                 <div class="campo">
-                  <label for="edicao-nota">{{ t('historico.nota') }}</label>
-                  <textarea id="edicao-nota" v-model="aberta.nota" rows="3" :maxlength="NOTA_MAX"
-                    @keydown.esc.prevent="cancelar"></textarea>
+                  <DossierField campo="edicao-nota" :rotulo="t('historico.nota')"
+                    :texto="aberta.nota" :max="NOTA_MAX">
+                    <textarea id="edicao-nota" v-model="aberta.nota" rows="3" :maxlength="NOTA_MAX"
+                      @keydown.esc.prevent="cancelar"></textarea>
+                  </DossierField>
                 </div>
                 <p v-if="aberta.erro" class="mensagem" role="alert">{{ aberta.erro }}</p>
                 <div class="acoes">
-                  <button type="button" :aria-disabled="enviando" @click="salvar">
+                  <button type="button" class="principal" :aria-disabled="enviando" @click="salvar">
                     {{ t('ui.salvar') }}
                   </button>
                   <button type="button" class="discreto" :aria-disabled="enviando"
@@ -297,20 +302,19 @@ export default {
                   </div>
                 </div>
                 <p v-if="linha.registro.nota" class="nota">{{ linha.registro.nota }}</p>
-                <div v-if="aberta?.registro.id === linha.registro.id" class="confirmacao"
-                  role="group" aria-labelledby="confirmar-exclusao" @keydown.esc.prevent="cancelar">
+                <ConfirmDialog v-if="aberta?.registro.id === linha.registro.id"
+                  rotulo="confirmar-exclusao" @cancelar="cancelar">
                   <p id="confirmar-exclusao" class="numero">
                     {{ t('historico.confirmar_exclusao', { data: linha.registro.data, valor: linha.valor }) }}
                   </p>
                   <p v-if="aberta.erro" class="mensagem" role="alert">{{ aberta.erro }}</p>
                   <div class="acoes">
-                    <button type="button" :aria-disabled="enviando" @click="excluir">
-                      {{ t('hoje.excluir') }}
-                    </button>
-                    <button type="button" class="discreto cancelar" :aria-disabled="enviando"
+                    <button type="button" class="destrutivo" :aria-disabled="enviando"
+                      @click="excluir">{{ t('hoje.excluir') }}</button>
+                    <button type="button" class="cancelar" :aria-disabled="enviando"
                       @click="cancelar">{{ t('ui.cancelar') }}</button>
                   </div>
-                </div>
+                </ConfirmDialog>
               </template>
             </li>
           </ul>

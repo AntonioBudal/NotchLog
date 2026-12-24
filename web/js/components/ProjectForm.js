@@ -6,6 +6,8 @@ import {
 } from '/vendor/vue.esm-browser.prod.js';
 import { api, mensagemDe, t } from '../api.js';
 import { dataLocal, dataValida } from '../dates.js';
+import Divider from './Divider.js';
+import DossierField from './DossierField.js';
 
 const NOME_MAX = 100;
 const ESCOPO_MAX = 4000;
@@ -13,6 +15,7 @@ const DATAS = ['inicio', 'prazo'];
 const CAMPOS = ['nome', 'escopo', ...DATAS];
 
 export default {
+  components: { Divider, DossierField },
   props: { projeto: { type: Object, default: null } },
   emits: ['salvo', 'cancelar'],
   setup(props, { emit }) {
@@ -107,9 +110,11 @@ export default {
         </p>
       </div>
       <div class="campo">
-        <label for="projeto-escopo">{{ t('projeto.escopo') }}</label>
-        <textarea id="projeto-escopo" v-model="rascunho.escopo" rows="4" :maxlength="ESCOPO_MAX"
-          :aria-invalid="erro?.campo === 'escopo'" :aria-describedby="descrito('escopo')"></textarea>
+        <DossierField campo="projeto-escopo" :rotulo="t('projeto.escopo')" :texto="rascunho.escopo"
+          :max="ESCOPO_MAX">
+          <textarea id="projeto-escopo" v-model="rascunho.escopo" rows="5" :maxlength="ESCOPO_MAX"
+            :aria-invalid="erro?.campo === 'escopo'" :aria-describedby="descrito('escopo')"></textarea>
+        </DossierField>
         <p v-if="erro?.campo === 'escopo'" id="erro-projeto-escopo" class="mensagem" role="alert">
           {{ erro.texto }}
         </p>
@@ -124,6 +129,7 @@ export default {
           role="alert">{{ erro.texto }}</p>
       </div>
       <p v-if="erro && !erro.campo" class="mensagem" role="alert">{{ erro.texto }}</p>
+      <Divider></Divider>
       <div class="acoes">
         <button type="submit" class="principal" :aria-disabled="enviando">
           {{ t(criando ? 'projeto.criar' : 'ui.salvar') }}

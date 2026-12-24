@@ -1,0 +1,241 @@
+/*
+ * formularios.css — campos no estilo de dossiê, ficha de texto longo, seleção e marcações.
+ * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4.
+ */
+
+/* Campos: fundo de superfície e borda esquerda firme, que marca o foco */
+input,
+select,
+textarea {
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+}
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+}
+.campo input,
+.campo select,
+.entrada input {
+  padding: var(--esp-2);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border);
+  background: var(--surface);
+}
+/* Altura única: o campo de data nativo é mais alto que os outros */
+.campo input,
+.campo select,
+.grupo > button {
+  height: calc(1.5rem + 2 * var(--esp-2) + 2px);
+}
+.campo input,
+.campo select {
+  width: 100%;
+}
+.campo input:focus,
+.campo select:focus,
+.entrada input:focus {
+  border-left-color: var(--accent);
+}
+.campo input[aria-invalid="true"],
+.campo select[aria-invalid="true"],
+.entrada input[aria-invalid="true"] {
+  border-left-color: var(--text);
+}
+.campo input[readonly],
+.campo select:disabled {
+  background: none;
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Seleção: a seta é o SVG de SelectBox.js */
+.caixa-select {
+  position: relative;
+  display: block;
+}
+.campo .caixa-select select {
+  padding-right: 2rem;
+  appearance: none;
+  text-overflow: ellipsis;
+}
+.caixa-select svg {
+  position: absolute;
+  top: calc(50% - 3px);
+  right: 0.75rem;
+  width: 10px;
+  height: 6px;
+  fill: none;
+  stroke: var(--muted);
+  pointer-events: none;
+}
+option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* Data: largura para "dd / mm / aaaa" inteiro ao lado do ícone */
+input[type="date"] {
+  min-width: 155px;
+}
+/* O ícone nativo é preto em qualquer paleta: vira uma seta na cor do texto */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  width: 0.65rem;
+  height: 0.4rem;
+  padding: 0;
+  background: var(--muted);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  cursor: var(--cursor-acao);
+}
+
+/* Ficha: barra com rótulo e contagem sobre o texto */
+.ficha {
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border);
+  background: var(--surface);
+}
+.ficha:focus-within {
+  border-left-color: var(--accent);
+}
+.ficha:has(textarea:focus-visible) {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.ficha-topo {
+  display: flex;
+  align-items: baseline;
+  gap: var(--esp-3);
+  padding: var(--esp-1) var(--esp-2);
+  border-bottom: 1px solid var(--border);
+}
+.ficha-topo .contagem {
+  font-size: 0.72rem;
+  letter-spacing: 0;
+}
+.ficha textarea {
+  display: block;
+  width: 100%;
+  padding: var(--esp-2);
+  border: 0;
+  outline: none;
+  background: none;
+  resize: vertical;
+}
+.ficha > .nota {
+  padding: var(--esp-2);
+}
+
+/* Grupos de campos */
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  min-width: 0;
+  border: 0;
+}
+legend {
+  padding: 0 0 var(--esp-1);
+}
+.em-linha {
+  flex-flow: row wrap;
+  gap: var(--esp-1) var(--esp-3);
+}
+.grupo {
+  display: flex;
+  align-items: flex-end;
+  row-gap: var(--esp-3);
+}
+.grupo > .campo {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.grupo > .curto {
+  flex: 0 1 9rem;
+}
+.grupo > .largo {
+  flex: 2 1 14rem;
+}
+.grupo > .campo:has(input[type="date"]) {
+  flex: 0 1 11rem;
+  min-width: 155px;
+}
+.grupo > .mensagem,
+.grupo > .acoes {
+  flex: 1 1 100%;
+}
+.definicao {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--esp-3);
+}
+.definicao > fieldset,
+.sessao fieldset {
+  padding-bottom: var(--esp-3);
+  border-bottom: 1px solid var(--border);
+}
+.definicao > button {
+  align-self: flex-start;
+}
+
+/* As perguntas do quiz são frases, não rótulos */
+.perguntas legend {
+  color: var(--text);
+  font-size: 1rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Marcações */
+.opcao {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  cursor: var(--cursor-acao);
+}
+.opcao input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+/* Desenhadas com os tokens: as nativas ignoram a paleta. Quadrado com núcleo cheio e, para escolha
+   única, losango; o núcleo guarda 2px de respiro. */
+@media not (forced-colors: active) {
+  .opcao input {
+    padding: 2px;
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .opcao input[type="radio"] {
+    width: 12px;
+    height: 12px;
+    margin: 2px;
+    transform: rotate(45deg);
+  }
+  .opcao:hover input:enabled {
+    border-color: var(--muted);
+  }
+  .opcao input:checked::before {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--text);
+    content: "";
+  }
+  .opcao input:disabled {
+    opacity: 0.55;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .campo input,
+  .campo select,
+  .entrada input,
+  .opcao {
+    min-height: 44px;
+  }
+}

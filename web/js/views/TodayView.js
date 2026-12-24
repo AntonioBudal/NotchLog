@@ -7,26 +7,30 @@ import {
 import {
   api, desatualizado, mensagemDe, pausa, sessao, t,
 } from '../api.js';
+import AreaEmblem from '../components/AreaEmblem.js';
 import HabitRow from '../components/HabitRow.js';
+import SelectBox from '../components/SelectBox.js';
 import {
-  dataLocal, dataValida, formatarData, observarDia,
+  dataLocal, dataValida, formatarData, formatarDataPlaca, observarDia,
 } from '../dates.js';
 import { areasVisiveis } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
-import { atraso } from '../projects.js';
+import { atraso, atrasoCurto, nomesDeProjeto } from '../projects.js';
 import { destino } from '../router.js';
 
 const GRUPOS_DA_AREA = { habitos_criar: ['esperados', 'livres'], habitos_perder: ['perder'] };
+const SINAIS = { esperados: '△', livres: '△', perder: '▽', tarefas: '◇' };
 
 const ordemDaTarefa = ({ tarefa }) => `${tarefa.data_prevista} ${tarefa.criada_em}`;
 
 export default {
-  components: { HabitRow },
+  components: { AreaEmblem, HabitRow, SelectBox },
   setup() {
     const raiz = ref(null);
     const dia = shallowRef(null); // última resposta de /api/today
     const erro = ref(null); // a leitura falhou
     const aviso = ref('');
+    const { lerNomes, nomeDoProjeto } = nomesDeProjeto();
     let consulta = 0;
 
     /* ---------------------------------- leitura ---------------------------------- */
@@ -66,6 +70,8 @@ export default {
       }
       dia.value = manterPreenchidos(resposta, dia.value);
       erro.value = null;
+      lerNomes(['esperados', 'livres', 'perder']
+        .flatMap((grupo) => resposta[grupo].map(({ habito }) => habito)));
       return true;
     }
 
@@ -135,6 +141,14 @@ export default {
       .flatMap((area) => GRUPOS_DA_AREA[area] ?? (area === 'tarefas' ? ['tarefas'] : []))
       .map((id) => ({ id, itens: id === 'tarefas' ? tarefas.value : dia.value[id] }))
       .filter(({ itens }) => itens.length > 0));
+
+    // Mesma conta da faixa superior: hábitos esperados com registro. As tarefas ficam de fora porque
+    // /api/today só devolve as abertas, e o total encolheria a cada conclusão.
+    const contagem = computed(() => {
+      const { esperados } = dia.value;
+      if (esperados.length === 0 || !areasVisiveis().includes('habitos_criar')) return null;
+      return `${esperados.filter(({ registros }) => registros.length > 0).length}/${esperados.length}`;
+    });
 
     const comHabitos = destino('habitos', sessao) === 'habitos';
 
@@ -206,9 +220,10 @@ export default {
     ler();
 
     return {
-      alternarOutra, alternarTarefa, atraso, aviso, carregarHabitos, comHabitos, dataLocal, dia,
-      entradaOutra, enviandoTarefas, erro, erroTarefa, escolhido, formatarData, gravado,
-      guardarLinha, ler, medidaOutra, outra, raiz, registrarOutra, reler, secoes, t,
+      alternarOutra, alternarTarefa, atraso, atrasoCurto, aviso, carregarHabitos, comHabitos, contagem,
+      dataLocal, dia, entradaOutra, enviandoTarefas, erro, erroTarefa, escolhido, formatarDataPlaca, gravado,
+      guardarLinha, ler, medidaOutra, nomeDoProjeto, outra, raiz, registrarOutra, reler, secoes,
+      SINAIS, t,
     };
   },
   template: `
@@ -224,91 +239,113 @@ export default {
       </template>
       <p v-if="!dia && !erro" role="status">{{ t('ui.carregando') }}</p>
       <template v-if="dia">
-        <div>
-          <p class="numero"><time :datetime="dia.data">{{ formatarData(dia.data) }}</time></p>
+        <div class="cabeca-dia">
+          <div class="chanfro placa">
+            <p class="chanfro-corpo">
+              <time :datetime="dia.data">{{ formatarDataPlaca(dia.data) }}</time>
+              <span v-if="contagem" class="placa-contagem" :title="t('hoje.esperados')">
+                {{ contagem }}
+              </span>
+            </p>
+          </div>
           <p class="apoio aviso" role="status">{{ aviso }}</p>
         </div>
 
         <template v-if="secoes.length === 0">
-          <p>{{ t('hoje.vazio') }}</p>
+          <p class="vazio">{{ t('hoje.vazio') }}</p>
           <p v-if="comHabitos"><a href="#/habitos">{{ t('hoje.criar_habito') }}</a></p>
         </template>
-        <section v-for="secao in secoes" :key="secao.id">
-          <h2>{{ t('hoje.' + secao.id) }}</h2>
-          <ul v-if="secao.id === 'tarefas'" class="linhas">
-            <li v-for="item in secao.itens" :key="item.tarefa.id" class="linha">
-              <div class="linha-topo">
-                <div class="linha-texto">
+        <details v-for="secao in secoes" :key="secao.id" open>
+          <summary class="trilho">
+            <span class="sinal" aria-hidden="true">{{ SINAIS[secao.id] }}</span>
+            <h2>{{ t('hoje.' + secao.id) }}</h2>
+            <span class="contagem">{{ secao.itens.length }}</span>
+          </summary>
+          <ul v-if="secao.id === 'tarefas'" class="plaquetas">
+            <li v-for="item in secao.itens" :key="item.tarefa.id" class="plaqueta"
+              :class="{ feita: item.tarefa.status === 'concluida' }">
+              <div class="plaqueta-corpo">
+                <AreaEmblem area="tarefas" :marcado="item.tarefa.status === 'concluida'"></AreaEmblem>
+                <div class="plaqueta-cima">
                   <span class="nome">{{ item.tarefa.titulo }}</span>
-                  <span v-if="item.projeto_nome" class="apoio">{{ item.projeto_nome }}</span>
-                  <span v-if="item.dias_atraso > 0" class="apoio numero">
-                    {{ atraso(item.dias_atraso) }}
+                  <span v-if="item.projeto_nome" class="etiqueta">{{ item.projeto_nome }}</span>
+                  <span v-if="item.dias_atraso > 0" class="etiqueta" role="img"
+                    :title="atraso(item.dias_atraso)" :aria-label="atraso(item.dias_atraso)">
+                    {{ atrasoCurto(item.dias_atraso) }}
                   </span>
-                  <span v-if="item.tarefa.status === 'concluida'">{{ t('hoje.concluida') }}</span>
                 </div>
-                <div class="linha-controles">
-                  <button type="button" :aria-disabled="enviandoTarefas.has(item.tarefa.id)"
-                    :class="{ discreto: item.tarefa.status === 'concluida' }"
-                    :aria-label="t(item.tarefa.status === 'concluida' ? 'hoje.desfazer' : 'hoje.concluir') + ': ' + item.tarefa.titulo"
-                    @click="alternarTarefa(item)">
-                    {{ t(item.tarefa.status === 'concluida' ? 'hoje.desfazer' : 'hoje.concluir') }}
-                  </button>
+                <div class="plaqueta-baixo">
+                  <p class="estado">
+                    {{ t(item.tarefa.status === 'concluida' ? 'hoje.concluida' : 'hoje.pendente') }}
+                  </p>
+                  <div class="linha-controles">
+                    <button type="button" :aria-disabled="enviandoTarefas.has(item.tarefa.id)"
+                      :class="{ discreto: item.tarefa.status === 'concluida' }"
+                      :aria-label="t(item.tarefa.status === 'concluida' ? 'hoje.desfazer' : 'hoje.concluir') + ': ' + item.tarefa.titulo"
+                      @click="alternarTarefa(item)">
+                      {{ t(item.tarefa.status === 'concluida' ? 'hoje.desfazer' : 'hoje.concluir') }}
+                    </button>
+                  </div>
                 </div>
+                <p v-if="erroTarefa?.id === item.tarefa.id" class="mensagem" role="alert">
+                  {{ erroTarefa.texto }}
+                </p>
               </div>
-              <p v-if="erroTarefa?.id === item.tarefa.id" class="mensagem" role="alert">
-                {{ erroTarefa.texto }}
-              </p>
             </li>
           </ul>
-          <ul v-else class="linhas">
+          <ul v-else class="plaquetas">
             <HabitRow v-for="item in secao.itens" :key="item.habito.id" :item="item"
-              :data="dia.data" :ref="(linha) => guardarLinha(item.habito.id, linha)"
+              :esperado="secao.id === 'esperados'" :projeto="nomeDoProjeto(item.habito)"
+              :data="dia.data"
+              :ref="(linha) => guardarLinha(item.habito.id, linha)"
               @gravado="gravado" @desatualizado="reler"></HabitRow>
           </ul>
-        </section>
+        </details>
 
-        <div class="acoes">
-          <button type="button" class="discreto" :aria-expanded="outra !== null"
+        <div class="caixa gaveta" :class="{ aberta: outra }">
+          <button type="button" class="caixa-topo" :aria-expanded="outra !== null"
             @click="alternarOutra">{{ t('hoje.outra_data') }}</button>
-        </div>
-        <section v-if="outra" class="painel" :aria-label="t('hoje.outra_data')">
-          <template v-if="outra.falha">
-            <p class="mensagem" role="alert">{{ outra.falha }}</p>
-            <button type="button" @click="carregarHabitos">{{ t('ui.tentar_novamente') }}</button>
-          </template>
-          <p v-else-if="!outra.habitos" role="status">{{ t('ui.carregando') }}</p>
-          <p v-else-if="outra.habitos.length === 0">{{ t('habito.nenhum') }}</p>
-          <template v-else>
-            <div class="em-linha grupo">
-              <div class="campo largo">
-                <label for="outra-habito">{{ t('hoje.outra_data_habito') }}</label>
-                <select id="outra-habito" v-model="outra.habitoId">
-                  <option value="" disabled>{{ t('hoje.outra_data_escolher') }}</option>
-                  <option v-for="opcao in outra.habitos" :key="opcao.id" :value="opcao.id">
-                    {{ opcao.nome }}
-                  </option>
-                </select>
-              </div>
-              <div class="campo">
-                <label for="outra-data">{{ t('hoje.outra_data_data') }}</label>
-                <input id="outra-data" v-model="outra.data" type="date" class="numero"
-                  :max="dataLocal()" :aria-invalid="outra.erroData !== null"
-                  :aria-describedby="outra.erroData ? 'erro-outra-data' : null">
-              </div>
-            </div>
-            <p v-if="outra.erroData" id="erro-outra-data" class="mensagem" role="alert">
-              {{ outra.erroData }}
-            </p>
-            <template v-if="escolhido">
-              <component v-if="medidaOutra" :is="medidaOutra.Entrada" :key="escolhido.id"
-                ref="entradaOutra" :habito="escolhido" :enviando="outra.enviando"
-                :rotulo="escolhido.nome" @confirmar="registrarOutra"></component>
-              <p v-else class="apoio">{{ t('medida.desconhecida') }}</p>
+          <section v-if="outra" class="caixa-corpo" :aria-label="t('hoje.outra_data')">
+            <template v-if="outra.falha">
+              <p class="mensagem" role="alert">{{ outra.falha }}</p>
+              <button type="button" @click="carregarHabitos">{{ t('ui.tentar_novamente') }}</button>
             </template>
-            <p v-if="outra.erro" class="mensagem" role="alert">{{ outra.erro }}</p>
-            <p class="apoio aviso" role="status">{{ outra.aviso }}</p>
-          </template>
-        </section>
+            <p v-else-if="!outra.habitos" role="status">{{ t('ui.carregando') }}</p>
+            <p v-else-if="outra.habitos.length === 0" class="vazio">{{ t('habito.nenhum') }}</p>
+            <template v-else>
+              <div class="em-linha grupo">
+                <div class="campo largo">
+                  <label for="outra-habito">{{ t('hoje.outra_data_habito') }}</label>
+                  <SelectBox>
+                    <select id="outra-habito" v-model="outra.habitoId">
+                      <option value="" disabled>{{ t('hoje.outra_data_escolher') }}</option>
+                      <option v-for="opcao in outra.habitos" :key="opcao.id" :value="opcao.id">
+                        {{ opcao.nome }}
+                      </option>
+                    </select>
+                  </SelectBox>
+                </div>
+                <div class="campo">
+                  <label for="outra-data">{{ t('hoje.outra_data_data') }}</label>
+                  <input id="outra-data" v-model="outra.data" type="date" class="numero"
+                    :max="dataLocal()" :aria-invalid="outra.erroData !== null"
+                    :aria-describedby="outra.erroData ? 'erro-outra-data' : null">
+                </div>
+              </div>
+              <p v-if="outra.erroData" id="erro-outra-data" class="mensagem" role="alert">
+                {{ outra.erroData }}
+              </p>
+              <template v-if="escolhido">
+                <component v-if="medidaOutra" :is="medidaOutra.Entrada" :key="escolhido.id"
+                  ref="entradaOutra" :habito="escolhido" :enviando="outra.enviando"
+                  :rotulo="escolhido.nome" @confirmar="registrarOutra"></component>
+                <p v-else class="apoio">{{ t('medida.desconhecida') }}</p>
+              </template>
+              <p v-if="outra.erro" class="mensagem" role="alert">{{ outra.erro }}</p>
+              <p class="apoio aviso" role="status">{{ outra.aviso }}</p>
+            </template>
+          </section>
+        </div>
       </template>
     </div>
   `,

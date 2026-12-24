@@ -1,12 +1,7 @@
 /*
- * habitos.css — Hoje, Hábitos e página do hábito: linhas planas, entradas na linha e formulário.
+ * habitos.css — linhas de hábitos, tarefas e projetos, entradas na linha e correção.
  * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4.
  */
-
-/* Números, metas e datas alinham pelos algarismos */
-.numero {
-  font-variant-numeric: tabular-nums;
-}
 
 /* Linhas separadas por filetes, sem caixa em volta */
 .linhas {
@@ -19,6 +14,15 @@
   gap: var(--esp-2);
   padding: var(--esp-2) 0;
   border-bottom: 1px solid var(--border);
+}
+/* Dentro de uma caixa, o cabeçalho e a borda dela já fecham a lista */
+.linhas.caixa-corpo {
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top: 0;
+}
+.linhas.caixa-corpo > .linha:last-child {
+  border-bottom: 0;
 }
 .linha-topo {
   display: flex;
@@ -63,23 +67,6 @@ a.nome:hover {
   flex: 1 1 100%;
 }
 
-/* Ação secundária: sem moldura, legível */
-.linha button.discreto,
-.painel button.discreto,
-.grupo button.discreto,
-.acoes button.discreto {
-  padding: var(--esp-1) var(--esp-2);
-  border-color: transparent;
-  background: none;
-  color: var(--muted);
-}
-.linha button.discreto:hover,
-.painel button.discreto:hover,
-.grupo button.discreto:hover,
-.acoes button.discreto:hover {
-  border-color: var(--border);
-}
-
 /* Entradas dos tipos de medida */
 .entrada {
   flex-flow: row wrap;
@@ -89,9 +76,6 @@ a.nome:hover {
 .entrada input {
   width: 6rem;
   padding: var(--esp-1) var(--esp-2);
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-  background: var(--surface);
   text-align: right;
 }
 .entrada .mensagem {
@@ -114,13 +98,19 @@ a.nome:hover {
   gap: var(--esp-3);
 }
 
+/* Formulário aberto dentro de uma linha: a mesma borda das caixas abertas */
+.linha > .painel,
+.edicao,
+.correcao {
+  padding: var(--esp-2) 0 var(--esp-2) var(--esp-3);
+  border-left: 2px solid var(--accent);
+}
+
 /* Correção dos registros do dia */
 .correcao {
   display: flex;
   flex-direction: column;
   gap: var(--esp-2);
-  padding-left: var(--esp-3);
-  border-left: 1px solid var(--border);
   list-style: none;
 }
 .correcao > li {
@@ -133,80 +123,10 @@ a.nome:hover {
   flex: 1 1 100%;
 }
 
-/* Formulários */
-select {
-  font: inherit;
-  color: inherit;
-}
-.campo select {
-  width: 100%;
-  padding: var(--esp-2);
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-  background: var(--surface);
-}
-.campo label,
-.rotulo {
-  font-weight: 600;
-}
-.campo input[readonly],
-.campo select:disabled {
-  border-color: var(--border);
-  background: none;
-  color: var(--muted);
-  opacity: 1;
-}
-.grupo {
-  display: flex;
-  align-items: flex-end;
-}
-.grupo > .campo {
-  flex: 1 1 9rem;
-  min-width: 0;
-}
-.grupo > .curto {
-  flex: 0 1 9rem;
-}
-.grupo > .largo {
-  flex: 2 1 14rem;
-}
-/* O ícone nativo de data é preto em qualquer paleta: vira uma seta na cor do texto */
-input[type="date"]::-webkit-calendar-picker-indicator {
-  width: 0.65rem;
-  height: 0.4rem;
-  padding: 0;
-  background: var(--text);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-  cursor: pointer;
-}
-.grupo > .mensagem,
-.grupo > .acoes {
-  flex: 1 1 100%;
-}
-.definicao {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--esp-3);
-}
-.definicao > fieldset,
-.sessao fieldset {
-  padding-bottom: var(--esp-3);
-  border-bottom: 1px solid var(--border);
-}
-.definicao > button,
-.painel > button {
-  align-self: flex-start;
-}
-.painel {
-  padding: var(--esp-3) 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-
 /* Última confirmação: a altura reservada evita que a lista se mova */
 .aviso {
   min-height: 1.5em;
+  margin: calc(-1 * var(--esp-2)) 0;
 }
 
 /* Celular: a entrada que não couber desce para a própria linha; alvos de ao menos 44px */
@@ -217,10 +137,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .linha-controles {
     justify-content: flex-start;
   }
-  .entrada input,
-  .campo select {
-    min-height: 44px;
-  }
   .opcoes button {
     min-width: 44px;
   }
@@ -230,5 +146,94 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   span.nome {
     display: inline-flex;
     align-items: center;
+  }
+}
+
+/* Lista de hábitos: emblema, nome e dados, ações. O slot inteiro leva à página do hábito, menos com o
+   formulário aberto nele */
+.slot.habito {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.slot.habito:has(form) .nome::after {
+  content: none;
+}
+.slot.habito > :is(form, .mensagem, .acoes, [role="status"]) {
+  grid-column: 1 / -1;
+}
+.slot.habito > form {
+  margin-top: var(--esp-2);
+}
+.slot-centro > .apoio {
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.slot-controles {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--esp-1) var(--esp-2);
+}
+.classico .slot-controles button {
+  padding: var(--esp-1) var(--esp-3);
+  font-size: 0.95rem;
+}
+
+/* Vínculo com um projeto: o conector sai do hábito e termina no nome */
+.ligacao {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-1);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.ligacao svg {
+  flex: none;
+  width: 24px;
+  height: 10px;
+  fill: none;
+  stroke: var(--muted);
+}
+
+/* Formulário: o emblema do que está sendo definido, ao lado do nome e da direção */
+.mesa {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--esp-3);
+}
+.mesa-desenho {
+  display: flex;
+  grid-row: 1 / 3;
+  align-items: center;
+  justify-content: center;
+  padding: var(--esp-3);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.mesa > fieldset > .segmentado {
+  align-self: flex-start;
+}
+.marco::before {
+  color: var(--muted);
+  font-size: 0.8em;
+  content: "▸ ";
+  content: "▸ " / "";
+}
+
+@media (max-width: 639.98px) {
+  .slot.habito {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .slot.habito > .slot-controles {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+  .mesa > fieldset > .segmentado {
+    align-self: stretch;
+  }
+  .mesa-desenho {
+    padding: var(--esp-2);
   }
 }

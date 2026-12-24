@@ -195,7 +195,7 @@ export default {
         <button type="button" @click="carregar">{{ t('ui.tentar_novamente') }}</button>
       </template>
 
-      <form v-else-if="passo === 'perguntas'" novalidate @submit.prevent="continuar">
+      <form v-else-if="passo === 'perguntas'" class="perguntas" novalidate @submit.prevent="continuar">
         <fieldset v-for="pergunta in perguntas" :key="pergunta.id" @change="corrigir(pergunta.id)"
           :data-invalida="invalidas.includes(pergunta.id) ? '' : null"
           :aria-describedby="invalidas.includes(pergunta.id) ? 'motivo-' + pergunta.id : null">

@@ -1,48 +1,74 @@
-// HabitsView.js — lista de hábitos por direção: criar, editar, arquivar e desarquivar.
+// HabitsView.js — lista de hábitos por direção e, à parte, os arquivados: criar, editar, arquivar e
+// reativar.
 import {
   computed, nextTick, ref,
 } from '/vendor/vue.esm-browser.prod.js';
 import {
   api, desatualizado, mensagemDe, pausa, t,
 } from '../api.js';
+import HabitEmblem from '../components/HabitEmblem.js';
 import HabitForm from '../components/HabitForm.js';
 import { direcoesVisiveis, textoFrequencia, textoMeta } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
+import { nomesDeProjeto } from '../projects.js';
 
 const NOVO = 'novo';
+const SINAIS = { criar: '△', perder: '▽' };
 
 export default {
-  components: { HabitForm },
+  components: { HabitEmblem, HabitForm },
   setup() {
     const raiz = ref(null);
     const habitos = ref(null);
     const falha = ref(null); // a lista não pôde ser lida
     const erro = ref(null); // {id, texto}: a ação de uma linha falhou
     const aviso = ref('');
-    const arquivados = ref(false);
+    const arquivados = ref(false); // mostrar também o grupo dos arquivados
     const aberto = ref(null); // formulário aberto: NOVO, o id do hábito em edição ou null
     const enviando = ref(false);
 
-    const grupos = computed(() => direcoesVisiveis()
-      .map((direcao) => ({
-        direcao,
-        linhas: habitos.value
-          .filter((habito) => habito.direcao === direcao && habito.arquivado === arquivados.value)
-          .map((habito) => {
-            const medida = medidaDe(habito.tipo_medida);
-            const detalhes = [
-              medida && t(`medida.${medida.nome}`), textoFrequencia(habito),
-              textoMeta(habito, medida),
-            ];
-            return { cada: habito, conhecido: medida !== null, detalhes: detalhes.filter(Boolean) };
-          }),
-      }))
-      .filter(({ linhas }) => linhas.length > 0));
+    const { lerNomes, nomeDoProjeto } = nomesDeProjeto();
+
+    function abrirLinha(habito) {
+      const medida = medidaDe(habito.tipo_medida);
+      const detalhes = [
+        medida && t(`medida.${medida.nome}`), textoFrequencia(habito), textoMeta(habito, medida),
+      ];
+      return { cada: habito, conhecido: medida !== null, detalhes: detalhes.filter(Boolean) };
+    }
+
+    const ativos = (direcao) => habitos.value.filter((habito) =>
+      habito.direcao === direcao && !habito.arquivado);
+
+    const grupos = computed(() => {
+      const direcoes = direcoesVisiveis();
+      const lista = direcoes.map((direcao) => ({
+        id: direcao, titulo: t(`area.habitos_${direcao}`), linhas: ativos(direcao).map(abrirLinha),
+      }));
+      if (arquivados.value) {
+        lista.push({
+          id: 'arquivados',
+          titulo: t('habito.arquivados'),
+          linhas: habitos.value.filter(({ arquivado, direcao }) =>
+            arquivado && direcoes.includes(direcao)).map(abrirLinha),
+        });
+      }
+      return lista.filter(({ linhas }) => linhas.length > 0);
+    });
+    const vazios = computed(() => {
+      const tem = (arquivado) => grupos.value.some(({ id }) => (id === 'arquivados') === arquivado);
+      return [
+        !tem(false) && 'habito.nenhum', arquivados.value && !tem(true) && 'habito.nenhum_arquivado',
+      ].filter(Boolean);
+    });
+    const resumo = computed(() => direcoesVisiveis().map((direcao) =>
+      `${ativos(direcao).length} ${t(`habito.direcao_${direcao}`).toLowerCase()}`).join(' · '));
 
     async function ler() {
       falha.value = null;
       try {
         ({ habitos: habitos.value } = await api('GET', '/api/habits'));
+        lerNomes(habitos.value);
       } catch (motivo) {
         habitos.value = null;
         falha.value = mensagemDe(motivo);
@@ -70,6 +96,7 @@ export default {
       const indice = habitos.value.findIndex(({ id }) => id === habito.id);
       if (indice < 0) habitos.value.push(habito);
       else habitos.value[indice] = habito;
+      lerNomes([habito]);
     }
 
     async function salvo(habito) {
@@ -114,12 +141,16 @@ export default {
 
     return {
       aberto, abrir, arquivados, arquivar, aviso, enviando, erro, falha, fechar, grupos, habitos,
-      ler, NOVO, raiz, salvo, t,
+      ler, nomeDoProjeto, NOVO, raiz, resumo, salvo, SINAIS, t, vazios,
     };
   },
   template: `
-    <div ref="raiz">
-      <h1 tabindex="-1">{{ t('ui.habitos') }}</h1>
+    <div ref="raiz" class="classico">
+      <div class="titulo">
+        <h1 tabindex="-1">{{ t('ui.habitos') }}</h1>
+        <HabitEmblem direcao="criar" tipo="feito" frequencia="diaria" marcado></HabitEmblem>
+        <p v-if="habitos" class="resumo">{{ resumo }}</p>
+      </div>
       <template v-if="falha">
         <p class="mensagem" role="alert">{{ falha }}</p>
         <div class="acoes">
@@ -128,48 +159,59 @@ export default {
       </template>
       <p v-else-if="!habitos" role="status">{{ t('ui.carregando') }}</p>
       <template v-else>
-        <HabitForm v-if="aberto === NOVO" @salvo="salvo" @cancelar="fechar"></HabitForm>
-        <div v-else class="acoes">
-          <button id="habito-novo" type="button" class="principal" @click="abrir(NOVO)">
-            {{ t('habito.novo') }}
-          </button>
+        <div v-if="aberto !== NOVO" class="subtopo">
           <label class="opcao">
             <input v-model="arquivados" type="checkbox" @change="abrir(null)">
             <span>{{ t('habito.ver_arquivados') }}</span>
           </label>
         </div>
+        <div class="caixa" :class="{ aberta: aberto === NOVO }">
+          <button id="habito-novo" type="button" class="caixa-topo" :aria-expanded="aberto === NOVO"
+            @click="aberto === NOVO ? $refs.formulario.cancelar() : abrir(NOVO)">
+            {{ t('habito.novo') }}
+          </button>
+          <div v-if="aberto === NOVO" class="caixa-corpo">
+            <HabitForm ref="formulario" @salvo="salvo" @cancelar="fechar"></HabitForm>
+          </div>
+        </div>
         <p class="apoio aviso" role="status">{{ aviso }}</p>
 
-        <p v-if="grupos.length === 0">
-          {{ t(arquivados ? 'habito.nenhum_arquivado' : 'habito.nenhum') }}
-        </p>
-        <section v-for="grupo in grupos" :key="grupo.direcao">
-          <h2>{{ t('area.habitos_' + grupo.direcao) }}</h2>
-          <ul class="linhas">
-            <li v-for="{ cada, conhecido, detalhes } in grupo.linhas" :key="cada.id" class="linha">
-              <div class="linha-topo">
-                <div class="linha-texto">
-                  <a class="nome" :href="'#/habitos/' + cada.id">{{ cada.nome }}</a>
-                  <span v-if="conhecido" class="apoio numero">{{ detalhes.join(' · ') }}</span>
-                  <span v-else class="apoio">{{ t('medida.desconhecida') }}</span>
-                </div>
-                <div class="linha-controles">
-                  <button v-if="conhecido && aberto !== cada.id" :id="'editar-' + cada.id"
-                    type="button" class="discreto" :aria-label="t('habito.editar') + ': ' + cada.nome"
-                    @click="abrir(cada.id)">{{ t('habito.editar') }}</button>
-                  <button type="button" class="discreto" :aria-disabled="enviando"
-                    :aria-label="t(arquivados ? 'habito.desarquivar' : 'habito.arquivar') + ': ' + cada.nome"
-                    @click="arquivar(cada, !arquivados)">
-                    {{ t(arquivados ? 'habito.desarquivar' : 'habito.arquivar') }}
-                  </button>
-                </div>
+        <p v-for="vazio in vazios" :key="vazio" class="vazio">{{ t(vazio) }}</p>
+        <details v-for="grupo in grupos" :key="grupo.id" open>
+          <summary class="trilho">
+            <span v-if="SINAIS[grupo.id]" class="sinal" aria-hidden="true">{{ SINAIS[grupo.id] }}</span>
+            <h2>{{ grupo.titulo }}</h2>
+            <span class="contagem">{{ grupo.linhas.length }}</span>
+          </summary>
+          <ul class="slots">
+            <li v-for="{ cada, conhecido, detalhes } in grupo.linhas" :key="cada.id"
+              class="slot habito">
+              <HabitEmblem :direcao="cada.direcao" :tipo="cada.tipo_medida"
+                :frequencia="cada.frequencia?.tipo"></HabitEmblem>
+              <div class="slot-centro">
+                <a class="nome" :href="'#/habitos/' + cada.id">{{ cada.nome }}</a>
+                <p class="apoio">{{ conhecido ? detalhes.join(' ◇ ') : t('medida.desconhecida') }}</p>
+                <p v-if="nomeDoProjeto(cada)" class="ligacao">
+                  <svg viewBox="0 0 24 10" aria-hidden="true"><path d="M1 0V5H14M18.5 1 22.5 5 18.5 9 14.5 5Z"></path></svg>
+                  <span>{{ nomeDoProjeto(cada) }}</span>
+                </p>
+              </div>
+              <div class="slot-controles">
+                <button v-if="conhecido && aberto !== cada.id" :id="'editar-' + cada.id"
+                  type="button" :aria-label="t('habito.editar') + ': ' + cada.nome"
+                  @click="abrir(cada.id)">{{ t('habito.editar') }}</button>
+                <button type="button" :aria-disabled="enviando"
+                  :aria-label="t(cada.arquivado ? 'habito.reativar' : 'habito.arquivar') + ': ' + cada.nome"
+                  @click="arquivar(cada, !cada.arquivado)">
+                  {{ t(cada.arquivado ? 'habito.reativar' : 'habito.arquivar') }}
+                </button>
               </div>
               <p v-if="erro?.id === cada.id" class="mensagem" role="alert">{{ erro.texto }}</p>
               <HabitForm v-if="aberto === cada.id" :habito="cada" @salvo="salvo"
                 @cancelar="fechar"></HabitForm>
             </li>
           </ul>
-        </section>
+        </details>
       </template>
     </div>
   `,

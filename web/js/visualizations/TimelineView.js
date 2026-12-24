@@ -5,6 +5,7 @@ import {
   computed, onBeforeUnmount, onMounted, ref, shallowRef, watch,
 } from '/vendor/vue.esm-browser.prod.js';
 import { t } from '../api.js';
+import SelectBox from '../components/SelectBox.js';
 import { inicioDoPeriodo, somarDias, somarPeriodos } from '../dates.js';
 import { comUnidade } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
@@ -34,6 +35,7 @@ const MARGEM = 8;
 const ENTRE_PONTOS = 8; // abaixo disso os pontos se tocariam
 
 export default {
+  components: { SelectBox },
   props: {
     habito: { type: Object, required: true },
     hoje: { type: String, required: true },
@@ -259,38 +261,46 @@ export default {
         </div>
         <div class="campo curto">
           <label for="serie-janela">{{ t('historico.janela') }}</label>
-          <select id="serie-janela" v-model="janela" class="numero">
-            <option v-for="n in agrupamento.janelas" :key="n" :value="n">
-              {{ t(agrupamento.total, { total: n }) }}
-            </option>
-          </select>
+          <SelectBox>
+            <select id="serie-janela" v-model="janela" class="numero">
+              <option v-for="n in agrupamento.janelas" :key="n" :value="n">
+                {{ t(agrupamento.total, { total: n }) }}
+              </option>
+            </select>
+          </SelectBox>
         </div>
       </div>
       <div v-if="campos && campos.length > 0" class="em-linha grupo controles">
         <div class="campo curto">
           <label for="serie-campo">{{ t('historico.medir') }}</label>
-          <select id="serie-campo" v-model="campo">
-            <option v-for="opcao in campos" :key="opcao.nome" :value="opcao.nome">
-              {{ opcao.nome }}
-            </option>
-            <option :value="null">{{ t('historico.sessoes') }}</option>
-          </select>
+          <SelectBox>
+            <select id="serie-campo" v-model="campo">
+              <option v-for="opcao in campos" :key="opcao.nome" :value="opcao.nome">
+                {{ opcao.nome }}
+              </option>
+              <option :value="null">{{ t('historico.sessoes') }}</option>
+            </select>
+          </SelectBox>
         </div>
         <template v-if="campo !== null">
           <div class="campo largo">
             <label for="serie-op">{{ t('historico.operacao') }}</label>
-            <select id="serie-op" v-model="op">
-              <option v-for="opcao in OPERACOES" :key="opcao.id" :value="opcao.id">
-                {{ t(opcao.texto) }}
-              </option>
-            </select>
+            <SelectBox>
+              <select id="serie-op" v-model="op">
+                <option v-for="opcao in OPERACOES" :key="opcao.id" :value="opcao.id">
+                  {{ t(opcao.texto) }}
+                </option>
+              </select>
+            </SelectBox>
           </div>
           <div class="campo">
             <label for="serie-item">{{ t('historico.item') }}</label>
-            <select id="serie-item" v-model="item">
-              <option :value="null">{{ t('historico.todos_itens') }}</option>
-              <option v-for="nomeItem in itens" :key="nomeItem" :value="nomeItem">{{ nomeItem }}</option>
-            </select>
+            <SelectBox>
+              <select id="serie-item" v-model="item">
+                <option :value="null">{{ t('historico.todos_itens') }}</option>
+                <option v-for="nomeItem in itens" :key="nomeItem" :value="nomeItem">{{ nomeItem }}</option>
+              </select>
+            </SelectBox>
           </div>
         </template>
       </div>
@@ -305,7 +315,7 @@ export default {
         </div>
       </template>
       <p v-if="!dados && !erro" role="status">{{ t('ui.carregando') }}</p>
-      <p v-if="dados && total === 0" role="status">{{ t('historico.sem_dados') }}</p>
+      <p v-if="dados && total === 0" class="vazio" role="status">{{ t('historico.sem_dados') }}</p>
       <div ref="moldura" class="moldura">
         <div v-if="total > 0 && largura > 0" class="grafico" tabindex="0" role="slider"
           :aria-label="nome" aria-describedby="grafico-resumo" aria-valuemin="1"

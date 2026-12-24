@@ -202,50 +202,61 @@ export default {
       </template>
       <p v-else-if="!dados" role="status">{{ t('ui.carregando') }}</p>
       <template v-else>
-        <dl>
+        <div v-if="opcoes.length > 1" class="subtopo">
+          <div class="alternador" role="group" :aria-label="t('ui.visualizacao')">
+            <button v-for="opcao in opcoes" :key="opcao.id" type="button"
+              :aria-pressed="opcao.id === atual" @click="escolher(opcao.id)">
+              {{ t(opcao.label) }}
+            </button>
+          </div>
+          <button v-if="podePreferir" type="button" class="discreto" :aria-disabled="salvando"
+            @click="preferir">{{ t('historico.salvar_preferida') }}</button>
+        </div>
+        <p v-if="erroPreferida" class="mensagem" role="alert">{{ erroPreferida }}</p>
+        <dl class="dados">
           <div v-for="[rotulo, texto] in itens" :key="rotulo">
             <dt>{{ t(rotulo) }}</dt><dd class="numero">{{ texto }}</dd>
           </div>
         </dl>
-        <div v-if="medida && painel !== 'editar'" class="acoes">
-          <button v-if="!dados.arquivado" type="button" :aria-expanded="painel === 'registrar'"
+        <div v-if="medida && !dados.arquivado && painel !== 'editar'" class="caixa"
+          :class="{ aberta: painel === 'registrar' }">
+          <button type="button" class="caixa-topo" :aria-expanded="painel === 'registrar'"
             @click="alternarRegistro">{{ t('medida.registrar') }}</button>
-          <button id="habito-editar" type="button" @click="editar">{{ t('habito.editar') }}</button>
-        </div>
-        <HabitForm v-if="painel === 'editar'" :habito="dados" @salvo="salvo" @cancelar="fechar">
-        </HabitForm>
-        <section v-if="painel === 'registrar'" class="painel" :aria-label="t('medida.registrar')">
-          <div class="em-linha grupo">
-            <div class="campo curto">
-              <label for="registro-data">{{ t('historico.data') }}</label>
-              <input id="registro-data" v-model="data" type="date" class="numero" :max="hoje"
-                :aria-invalid="erroData !== null"
-                :aria-describedby="erroData ? 'erro-registro-data' : null">
+          <section v-if="painel === 'registrar'" class="caixa-corpo"
+            :aria-label="t('medida.registrar')">
+            <div class="em-linha grupo">
+              <div class="campo curto">
+                <label for="registro-data">{{ t('historico.data') }}</label>
+                <input id="registro-data" v-model="data" type="date" class="numero" :max="hoje"
+                  :aria-invalid="erroData !== null"
+                  :aria-describedby="erroData ? 'erro-registro-data' : null">
+              </div>
             </div>
+            <p v-if="erroData" id="erro-registro-data" class="mensagem" role="alert">
+              {{ erroData }}
+            </p>
+            <div class="registro">
+              <component :is="medida.Entrada" ref="entrada" :habito="dados" :enviando="enviando"
+                :rotulo="dados.nome" @confirmar="registrar"></component>
+            </div>
+            <p v-if="erroRegistro" class="mensagem" role="alert">{{ erroRegistro }}</p>
+          </section>
+        </div>
+        <div v-if="medida" class="caixa" :class="{ aberta: painel === 'editar' }">
+          <button id="habito-editar" type="button" class="caixa-topo"
+            :aria-expanded="painel === 'editar'"
+            @click="painel === 'editar' ? $refs.formulario.cancelar() : editar()">
+            {{ t('habito.editar') }}
+          </button>
+          <div v-if="painel === 'editar'" class="caixa-corpo">
+            <HabitForm ref="formulario" :habito="dados" @salvo="salvo" @cancelar="fechar"></HabitForm>
           </div>
-          <p v-if="erroData" id="erro-registro-data" class="mensagem" role="alert">{{ erroData }}</p>
-          <div class="registro">
-            <component :is="medida.Entrada" ref="entrada" :habito="dados" :enviando="enviando"
-              :rotulo="dados.nome" @confirmar="registrar"></component>
-          </div>
-          <p v-if="erroRegistro" class="mensagem" role="alert">{{ erroRegistro }}</p>
-        </section>
+        </div>
         <p class="apoio aviso" role="status">{{ aviso }}</p>
         <section class="historico">
           <h2>{{ t('habito.historico') }}</h2>
           <p v-if="!aberta">{{ t('medida.desconhecida') }}</p>
           <template v-else>
-            <div v-if="opcoes.length > 1" class="acoes">
-              <div class="alternador" role="group" :aria-label="t('ui.visualizacao')">
-                <button v-for="opcao in opcoes" :key="opcao.id" type="button"
-                  :aria-pressed="opcao.id === atual" @click="escolher(opcao.id)">
-                  {{ t(opcao.label) }}
-                </button>
-              </div>
-              <button v-if="podePreferir" type="button" class="discreto" :aria-disabled="salvando"
-                @click="preferir">{{ t('historico.salvar_preferida') }}</button>
-            </div>
-            <p v-if="erroPreferida" class="mensagem" role="alert">{{ erroPreferida }}</p>
             <ErrorBoundary :key="atual + ' ' + dados.tipo_medida">
               <component :is="aberta.component" :habito="dados" :hoje="hoje" :versao="versao"
                 @gravado="gravado" @desatualizado="gravado"></component>

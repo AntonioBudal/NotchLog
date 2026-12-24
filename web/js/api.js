@@ -1,6 +1,6 @@
 // api.js — único ponto de contato com /api/*: cliente HTTP, conteúdo, sessão e textos.
 // Contrato: specs/006-ui-shell-auth-quiz/contracts/ui.md.
-import { reactive } from '/vendor/vue.esm-browser.prod.js';
+import { reactive, ref } from '/vendor/vue.esm-browser.prod.js';
 
 // Um pedido sem resposta neste prazo conta como falha de rede (o servidor desiste em 10 s).
 const PRAZO_MS = 20000;
@@ -60,6 +60,11 @@ export const conteudo = {};
 // Invariante: ativa = false implica config = null e configIlegivel = false.
 export const sessao = reactive({ ativa: false, config: null, configIlegivel: false, aviso: null });
 
+// Cresce a cada gravação aceita em hábitos, registros, projetos ou tarefas: quem mostra contagens
+// fora da tela que gravou observa este número e relê.
+export const gravacoes = ref(0);
+const GRAVAVEIS = /^\/api\/(?:habits|entries|projects|tasks)\b/;
+
 // Trocado a cada fim de sessão: aborta o que estava pendente, para que nada de uma sessão
 // apareça na seguinte e vários 401 simultâneos encerrem a sessão uma vez só.
 let pendentes = new AbortController();
@@ -89,7 +94,10 @@ export async function api(metodo, caminho, corpo, { publica = false } = {}) {
   }
 
   if (!publica && daSessao.aborted) throw new ApiErro({ codigo: 'cancelada' });
-  if (resposta.ok) return dados;
+  if (resposta.ok) {
+    if (metodo !== 'GET' && GRAVAVEIS.test(caminho)) gravacoes.value += 1;
+    return dados;
+  }
   if (resposta.status === 401 && !publica) encerrarSessao('erro.sessao');
   throw new ApiErro({
     status: resposta.status,

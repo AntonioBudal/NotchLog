@@ -9,11 +9,14 @@ import { areasVisiveis, direcoesVisiveis } from '../habits.js';
 import { medidaDe, medidas } from '../measures/index.js';
 import { formatarNumero, lerNumero } from '../numbers.js';
 import { opcoesDeProjeto } from '../projects.js';
+import HabitEmblem from './HabitEmblem.js';
+import SelectBox from './SelectBox.js';
 
 const NOME_MAX = 100;
 const META_MAX = 1e9;
 const FREQUENCIAS = ['diaria', 'dias_fixos', 'x_por_semana', 'x_por_mes', 'livre'];
 const PERIODOS = ['dia', 'semana', 'mes'];
+const SINAIS = { criar: '△', perder: '▽' };
 const VEZES_MAX = { x_por_semana: 7, x_por_mes: 31 };
 
 function abrirRascunho(habito) {
@@ -39,6 +42,7 @@ function abrirRascunho(habito) {
 }
 
 export default {
+  components: { HabitEmblem, SelectBox },
   props: { habito: { type: Object, default: null } },
   emits: ['salvo', 'cancelar'],
   setup(props, { emit }) {
@@ -227,7 +231,7 @@ export default {
     return {
       abrir, cancelar, criando, descricaoTravado, direcoes, editou, enviando, enviar, erro,
       erroParametros, falhaLeitura, FREQUENCIAS, grupoDoErro, medida, medidas, NOME_MAX, PERIODOS,
-      projetos, projetosIlegiveis, raiz, rascunho, t, travado, unidadeMeta, VEZES_MAX,
+      projetos, projetosIlegiveis, raiz, rascunho, SINAIS, t, travado, unidadeMeta, VEZES_MAX,
     };
   },
   template: `
@@ -237,37 +241,47 @@ export default {
       <button type="button" @click="cancelar">{{ t('ui.cancelar') }}</button>
     </div>
     <p v-else-if="!rascunho" role="status">{{ t('ui.carregando') }}</p>
-    <form v-else ref="raiz" class="painel" novalidate
+    <form v-else ref="raiz" class="painel classico" novalidate
       :aria-label="t(criando ? 'habito.novo' : 'habito.editar')" @submit.prevent="enviar"
       @input="editou">
-      <div class="campo">
-        <label for="habito-nome">{{ t('habito.nome') }}</label>
-        <input id="habito-nome" v-model="rascunho.nome" type="text" autocomplete="off"
-          :maxlength="NOME_MAX" :aria-invalid="grupoDoErro === 'nome'"
-          :aria-describedby="grupoDoErro === 'nome' ? 'erro-nome' : null">
-        <p v-if="grupoDoErro === 'nome'" id="erro-nome" class="mensagem" role="alert">
-          {{ erro.texto }}
-        </p>
+      <div class="mesa">
+        <div class="mesa-desenho">
+          <HabitEmblem :direcao="rascunho.direcao" :tipo="rascunho.tipo_medida"
+            :frequencia="rascunho.frequencia.tipo" :lado="56"></HabitEmblem>
+        </div>
+        <div class="campo">
+          <label for="habito-nome" class="marco">{{ t('habito.nome') }}</label>
+          <input id="habito-nome" v-model="rascunho.nome" type="text" autocomplete="off"
+            :maxlength="NOME_MAX" :aria-invalid="grupoDoErro === 'nome'"
+            :aria-describedby="grupoDoErro === 'nome' ? 'erro-nome' : null">
+          <p v-if="grupoDoErro === 'nome'" id="erro-nome" class="mensagem" role="alert">
+            {{ erro.texto }}
+          </p>
+        </div>
+        <fieldset :disabled="travado" :aria-describedby="descricaoTravado">
+          <legend class="marco">{{ t('habito.direcao') }}</legend>
+          <div class="segmentado">
+            <label v-for="direcao in direcoes" :key="direcao">
+              <input v-model="rascunho.direcao" type="radio" name="habito-direcao" :value="direcao">
+              <span aria-hidden="true">{{ SINAIS[direcao] }}</span>
+              <span>{{ t('habito.direcao_' + direcao) }}</span>
+            </label>
+          </div>
+          <p v-if="grupoDoErro === 'direcao'" class="mensagem" role="alert">{{ erro.texto }}</p>
+        </fieldset>
       </div>
-
       <p v-if="travado" id="habito-travado" class="apoio">{{ t('habito.travado') }}</p>
-      <fieldset class="em-linha" :disabled="travado" :aria-describedby="descricaoTravado">
-        <legend>{{ t('habito.direcao') }}</legend>
-        <label v-for="direcao in direcoes" :key="direcao" class="opcao">
-          <input v-model="rascunho.direcao" type="radio" name="habito-direcao" :value="direcao">
-          <span>{{ t('habito.direcao_' + direcao) }}</span>
-        </label>
-        <p v-if="grupoDoErro === 'direcao'" class="mensagem" role="alert">{{ erro.texto }}</p>
-      </fieldset>
 
       <div class="campo">
-        <label for="habito-tipo">{{ t('habito.tipo_medida') }}</label>
-        <select id="habito-tipo" v-model="rascunho.tipo_medida" :disabled="travado"
-          :aria-describedby="descricaoTravado">
-          <option v-for="tipo in medidas" :key="tipo.nome" :value="tipo.nome">
-            {{ t('medida.' + tipo.nome) }}
-          </option>
-        </select>
+        <label for="habito-tipo" class="marco">{{ t('habito.tipo_medida') }}</label>
+        <SelectBox>
+          <select id="habito-tipo" v-model="rascunho.tipo_medida" :disabled="travado"
+            :aria-describedby="descricaoTravado">
+            <option v-for="tipo in medidas" :key="tipo.nome" :value="tipo.nome">
+              {{ t('medida.' + tipo.nome) }}
+            </option>
+          </select>
+        </SelectBox>
         <p v-if="grupoDoErro === 'tipo_medida'" class="mensagem" role="alert">{{ erro.texto }}</p>
       </div>
       <component v-if="medida.Parametros" :is="medida.Parametros" :key="rascunho.tipo_medida"
@@ -277,12 +291,14 @@ export default {
       <template v-if="rascunho.direcao === 'criar'">
         <div class="em-linha grupo">
           <div class="campo">
-            <label for="habito-frequencia">{{ t('habito.frequencia') }}</label>
-            <select id="habito-frequencia" v-model="rascunho.frequencia.tipo">
-              <option v-for="tipo in FREQUENCIAS" :key="tipo" :value="tipo">
-                {{ t('habito.frequencia_' + tipo) }}
-              </option>
-            </select>
+            <label for="habito-frequencia" class="marco">{{ t('habito.frequencia') }}</label>
+            <SelectBox>
+              <select id="habito-frequencia" v-model="rascunho.frequencia.tipo">
+                <option v-for="tipo in FREQUENCIAS" :key="tipo" :value="tipo">
+                  {{ t('habito.frequencia_' + tipo) }}
+                </option>
+              </select>
+            </SelectBox>
           </div>
           <div v-if="VEZES_MAX[rascunho.frequencia.tipo]" class="campo curto">
             <label for="habito-vezes">{{ t('habito.vezes') }}</label>
@@ -308,9 +324,9 @@ export default {
 
       <div class="em-linha grupo">
         <div class="campo">
-          <label for="habito-meta">
+          <label for="habito-meta" class="marco">
             {{ t(rascunho.direcao === 'perder' ? 'habito.maximo_opcional' : 'habito.meta_opcional') }}
-            <template v-if="unidadeMeta">({{ unidadeMeta }})</template>
+            <span v-if="unidadeMeta" class="literal">({{ unidadeMeta }})</span>
           </label>
           <input id="habito-meta" v-model="rascunho.meta.valor" type="text" inputmode="decimal"
             autocomplete="off" class="numero" :aria-invalid="grupoDoErro === 'meta'"
@@ -318,11 +334,13 @@ export default {
         </div>
         <div class="campo">
           <label for="habito-periodo">{{ t('habito.periodo') }}</label>
-          <select id="habito-periodo" v-model="rascunho.meta.periodo">
-            <option v-for="periodo in PERIODOS" :key="periodo" :value="periodo">
-              {{ t('habito.por_' + periodo) }}
-            </option>
-          </select>
+          <SelectBox>
+            <select id="habito-periodo" v-model="rascunho.meta.periodo">
+              <option v-for="periodo in PERIODOS" :key="periodo" :value="periodo">
+                {{ t('habito.por_' + periodo) }}
+              </option>
+            </select>
+          </SelectBox>
         </div>
         <p v-if="grupoDoErro === 'meta'" id="erro-meta" class="mensagem" role="alert">
           {{ erro.texto }}
@@ -330,15 +348,17 @@ export default {
       </div>
 
       <div v-if="projetos.length > 0" class="campo">
-        <label for="habito-projeto">{{ t('projeto.titulo') }}</label>
-        <select id="habito-projeto" v-model="rascunho.projeto_id"
-          :aria-invalid="grupoDoErro === 'projeto_id'"
-          :aria-describedby="grupoDoErro === 'projeto_id' ? 'erro-projeto' : null">
-          <option :value="null">{{ t('projeto.nenhum') }}</option>
-          <option v-for="opcao in projetos" :key="opcao.id" :value="opcao.id">
-            {{ opcao.texto }}
-          </option>
-        </select>
+        <label for="habito-projeto" class="marco">{{ t('projeto.titulo') }}</label>
+        <SelectBox>
+          <select id="habito-projeto" v-model="rascunho.projeto_id"
+            :aria-invalid="grupoDoErro === 'projeto_id'"
+            :aria-describedby="grupoDoErro === 'projeto_id' ? 'erro-projeto' : null">
+            <option :value="null">{{ t('projeto.nenhum') }}</option>
+            <option v-for="opcao in projetos" :key="opcao.id" :value="opcao.id">
+              {{ opcao.texto }}
+            </option>
+          </select>
+        </SelectBox>
         <p v-if="grupoDoErro === 'projeto_id'" id="erro-projeto" class="mensagem" role="alert">
           {{ erro.texto }}
         </p>

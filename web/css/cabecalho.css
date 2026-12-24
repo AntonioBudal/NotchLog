@@ -1,0 +1,164 @@
+/*
+ * cabecalho.css — faixa superior (brasão, estandarte, contagens e data) e navegação.
+ * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4. As medidas
+ * do brasão e da faixa são geometria do desenho e não mudam com a densidade.
+ */
+.topo {
+  --brasao: 50px;
+  --margem: var(--esp-3);
+  --recuo: calc(var(--margem) + var(--brasao));
+
+  border-bottom: 1px solid var(--border);
+}
+
+/* Faixa: o brasão passa da borda inferior e fica sobre o começo do estandarte */
+.faixa {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--esp-3);
+  height: 40px;
+  padding: 0 var(--margem) 0 var(--recuo);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.brasao {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  left: var(--margem);
+  width: var(--brasao);
+}
+.brasao-fora {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+.brasao-dentro {
+  fill: none;
+  stroke: var(--accent);
+}
+.brasao-iniciais {
+  fill: var(--text);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-anchor: middle;
+}
+.estandarte {
+  flex: 0 1 auto;
+  min-width: 3rem;
+  max-width: 18rem;
+  margin-left: -8px;
+  padding: 6px 26px 6px 18px;
+  background: var(--border);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  font-weight: 600;
+}
+.estandarte span {
+  display: block;
+  overflow: hidden;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contadores {
+  display: flex;
+  gap: var(--esp-3);
+  color: var(--muted);
+  list-style: none;
+  white-space: nowrap;
+}
+.contadores li + li {
+  padding-left: var(--esp-3);
+  border-left: 1px solid var(--border);
+}
+.contadores strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.data-local {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Navegação */
+nav {
+  padding: var(--esp-1) var(--esp-3) var(--esp-1) calc(var(--recuo) + var(--esp-3));
+}
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--esp-4);
+  list-style: none;
+}
+nav a,
+nav button.discreto {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--esp-1) 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+nav a:hover,
+nav button.discreto:hover {
+  border-bottom-color: var(--border);
+  color: var(--text);
+}
+nav a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.topo > .mensagem {
+  margin: var(--esp-2) var(--esp-3);
+}
+
+/* Celular: nome e data na primeira linha da faixa, contagens na segunda. A margem é fixa, para que
+   a densidade espaçada não tire o lugar das contagens */
+@media (max-width: 639.98px) {
+  .topo {
+    --brasao: 44px;
+    --margem: 0.75rem;
+  }
+  .faixa {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 24px 20px;
+    align-content: center;
+    gap: 0 var(--esp-2);
+    height: 48px;
+    font-size: 0.72rem;
+  }
+  .estandarte {
+    justify-self: start;
+    max-width: 100%;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .contadores {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 0.4rem;
+    padding-left: 0.5rem;
+  }
+  .contadores li + li {
+    padding-left: 0.4rem;
+  }
+  nav {
+    padding: var(--esp-1) var(--margem);
+  }
+  nav ul {
+    gap: 0 0.75rem;
+  }
+  nav a,
+  nav button.discreto {
+    min-height: 44px;
+  }
+}

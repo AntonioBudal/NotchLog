@@ -1,0 +1,32 @@
+/*
+ * cursores.css — cursor do mouse: seta, mão e barra de texto geométricas, em SVG próprio.
+ * Um SVG em data URI não enxerga os tokens da página: núcleo branco e contorno preto dão leitura
+ * sobre qualquer paleta. O nome no fim de cada valor é o cursor nativo, usado se o SVG falhar.
+ * As barras do endereço do xmlns vão codificadas; ele só nomeia o formato, nada é buscado.
+ */
+:root {
+  --cursor-padrao: url("data:image/svg+xml,<svg xmlns='http:%2F%2Fwww.w3.org/2000/svg' width='24' height='24'><path d='M3.5 2.5V20.5L8.5 15.5H16.5Z' fill='white' stroke='black' stroke-width='1.5'/></svg>") 3 2, default;
+  --cursor-acao: url("data:image/svg+xml,<svg xmlns='http:%2F%2Fwww.w3.org/2000/svg' width='24' height='24'><path d='M8.5 3.5 10.5 1.5 12.5 3.5V9.5L19.5 11.5V18.5L16.5 22.5H9.5L3.5 14.5 5.5 12.5 8.5 14.5Z' fill='white' stroke='black' stroke-width='1.5'/></svg>") 10 1, pointer;
+  --cursor-texto: url("data:image/svg+xml,<svg xmlns='http:%2F%2Fwww.w3.org/2000/svg' width='24' height='24'><path d='M7.5 2.5H16.5V5.5H13.5V18.5H16.5V21.5H7.5V18.5H10.5V5.5H7.5Z' fill='white' stroke='black'/></svg>") 12 12, text;
+}
+
+html {
+  cursor: var(--cursor-padrao);
+}
+a[href],
+button,
+select,
+summary,
+label[for],
+[role="slider"],
+input:is([type="checkbox"], [type="radio"]) {
+  cursor: var(--cursor-acao);
+}
+input:not([type="checkbox"], [type="radio"]),
+textarea {
+  cursor: var(--cursor-texto);
+}
+:is(button, select, input, textarea):disabled,
+[aria-disabled="true"] {
+  cursor: var(--cursor-padrao);
+}

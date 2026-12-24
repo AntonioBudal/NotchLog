@@ -6,6 +6,7 @@ import {
 import {
   api, mensagemDe, pausa, sessao, t,
 } from '../api.js';
+import Divider from '../components/Divider.js';
 import ErrorBoundary from '../components/ErrorBoundary.js';
 import ProjectForm from '../components/ProjectForm.js';
 import ProjectScopeChart from '../components/ProjectScopeChart.js';
@@ -18,7 +19,7 @@ import CalendarView from '../visualizations/CalendarView.js';
 
 export default {
   components: {
-    CalendarView, ErrorBoundary, ProjectForm, ProjectScopeChart, TaskList,
+    CalendarView, Divider, ErrorBoundary, ProjectForm, ProjectScopeChart, TaskList,
   },
   props: { id: { type: String, required: true } },
   setup(props) {
@@ -121,7 +122,7 @@ export default {
     };
   },
   template: `
-    <div ref="raiz">
+    <div ref="raiz" class="classico">
       <h1 tabindex="-1">{{ dados?.projeto.nome ?? t('projeto.titulo') }}</h1>
       <template v-if="falha">
         <p class="mensagem" role="alert">{{ falha.texto }}</p>
@@ -132,25 +133,36 @@ export default {
       </template>
       <p v-else-if="!dados" role="status">{{ t('ui.carregando') }}</p>
       <template v-else>
-        <p class="nota">{{ dados.projeto.escopo }}</p>
-        <dl>
+        <div class="subtopo">
+          <div class="alternador" role="group" :aria-label="t('projeto.status')">
+            <button v-for="status in STATUS_PROJETO" :key="status" type="button"
+              :aria-pressed="status === dados.projeto.status" :aria-disabled="mudando"
+              @click="mudarStatus(status)">{{ t('projeto.status_' + status) }}</button>
+          </div>
+        </div>
+        <p v-if="erroStatus" class="mensagem" role="alert">{{ erroStatus }}</p>
+        <div class="ficha">
+          <p class="ficha-topo">{{ t('projeto.escopo') }}</p>
+          <p class="nota">{{ dados.projeto.escopo }}</p>
+        </div>
+        <dl class="dados">
           <div v-for="data in ['inicio', 'prazo']" :key="data">
             <dt>{{ t('projeto.' + data) }}</dt><dd class="numero">{{ dados.projeto[data] }}</dd>
           </div>
         </dl>
-        <div class="alternador" role="group" :aria-label="t('projeto.status')">
-          <button v-for="status in STATUS_PROJETO" :key="status" type="button"
-            :aria-pressed="status === dados.projeto.status" :aria-disabled="mudando"
-            @click="mudarStatus(status)">{{ t('projeto.status_' + status) }}</button>
-        </div>
-        <p v-if="erroStatus" class="mensagem" role="alert">{{ erroStatus }}</p>
-        <ProjectForm v-if="editando" :projeto="dados.projeto" @salvo="salvo" @cancelar="fechar">
-        </ProjectForm>
-        <div v-else class="acoes">
-          <button id="projeto-editar" type="button" @click="editar">{{ t('projeto.editar') }}</button>
+        <div class="caixa" :class="{ aberta: editando }">
+          <button id="projeto-editar" type="button" class="caixa-topo" :aria-expanded="editando"
+            @click="editando ? $refs.formulario.cancelar() : editar()">
+            {{ t('projeto.editar') }}
+          </button>
+          <div v-if="editando" class="caixa-corpo">
+            <ProjectForm ref="formulario" :projeto="dados.projeto" @salvo="salvo" @cancelar="fechar">
+            </ProjectForm>
+          </div>
         </div>
         <p class="apoio aviso" role="status">{{ aviso }}</p>
 
+        <Divider></Divider>
         <section>
           <h2>{{ t('projeto.escopo_e_prazo') }}</h2>
           <ErrorBoundary>
@@ -158,13 +170,20 @@ export default {
             </ProjectScopeChart>
           </ErrorBoundary>
         </section>
+        <Divider></Divider>
         <ErrorBoundary>
           <TaskList :projeto-id="dados.projeto.id" :hoje="hoje" @mudou="versao += 1"></TaskList>
         </ErrorBoundary>
-        <section>
-          <h2>{{ t('projeto.habitos') }}</h2>
-          <p v-if="dados.habitos.length === 0">{{ t('projeto.nenhum_habito') }}</p>
-          <ul v-else class="linhas">
+        <Divider></Divider>
+        <details class="caixa" open>
+          <summary class="caixa-topo">
+            <h2>{{ t('projeto.habitos') }}</h2>
+            <span class="contagem">{{ dados.habitos.length }}</span>
+          </summary>
+          <div v-if="dados.habitos.length === 0" class="caixa-corpo">
+            <p class="vazio">{{ t('projeto.nenhum_habito') }}</p>
+          </div>
+          <ul v-else class="linhas caixa-corpo">
             <li v-for="cada in dados.habitos" :key="cada.id" class="linha">
               <div class="linha-topo">
                 <div class="linha-texto">
@@ -180,7 +199,7 @@ export default {
               </ErrorBoundary>
             </li>
           </ul>
-        </section>
+        </details>
       </template>
     </div>
   `,

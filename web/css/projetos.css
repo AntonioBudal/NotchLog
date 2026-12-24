@@ -1,0 +1,144 @@
+/*
+ * projetos.css — slots da lista de projetos: escopo, contagens, régua, entalhes e barra. A moldura
+ * dos slots e dos botões fica em molduras.css. Mesmas regras de base.css: cor só dos tokens, espaço
+ * só de --esp-1 a --esp-4.
+ */
+
+.slot {
+  grid-template-columns: auto auto minmax(0, 1fr) 11.25rem;
+}
+.slot-escopo {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Um link também: por cima do que cobre o slot, para que os textos por extenso apareçam no hover */
+.slot .slot-dados {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-1) var(--esp-3);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.slot-contagem,
+.slot-selo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-1);
+  white-space: nowrap;
+}
+.slot-contagem {
+  color: var(--text);
+  font-weight: 600;
+}
+.slot-janela {
+  flex: 1 1 100%;
+}
+.slot-datas {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+}
+
+/* Régua: a fase muda a forma ou o tom neutro da marca, nunca para uma cor de alarme */
+.regua {
+  display: block;
+  width: 100%;
+}
+.regua-trilha {
+  fill: none;
+  stroke: var(--muted);
+}
+.regua-marca {
+  fill: var(--accent);
+}
+.regua-marca.antes {
+  fill: none;
+  stroke: var(--muted);
+}
+.regua-marca.depois {
+  fill: var(--muted);
+}
+
+/* Entalhes: um por tarefa, cheio nas concluídas */
+.entalhes {
+  display: flex;
+  gap: 4px;
+  height: 9px;
+}
+.entalhes > span {
+  flex: 0 1 2rem;
+  border: 1px solid var(--muted);
+}
+.entalhes > .cheio {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* Barra: trilha fina entre dois marcos, com um traço a cada quarto quando há tarefas */
+.barra {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 9px;
+  border: solid var(--muted);
+  border-width: 0 1px;
+}
+.barra progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  appearance: none;
+  border: solid var(--border);
+  border-width: 1px 0;
+  background: var(--cal-0);
+}
+.barra ::-webkit-progress-bar {
+  background: var(--cal-0);
+}
+.barra ::-webkit-progress-value {
+  background: var(--accent);
+}
+.barra ::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.quartil {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 25%;
+  width: 1px;
+  background: var(--muted);
+}
+.quartil:nth-of-type(2) {
+  left: 50%;
+}
+.quartil:nth-of-type(3) {
+  left: 75%;
+}
+
+@media (max-width: 639.98px) {
+  .classico .subtopo > .alternador button {
+    font-size: 0.88rem;
+    letter-spacing: 0.02em;
+  }
+  .slot {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    padding: var(--esp-3) var(--esp-2);
+  }
+  .slot .slot-dados {
+    grid-column: 3;
+    max-width: 14rem;
+    margin-top: var(--esp-1);
+  }
+}

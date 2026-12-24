@@ -3,6 +3,7 @@ import {
   computed, nextTick, ref, watch, watchEffect,
 } from '/vendor/vue.esm-browser.prod.js';
 import { api, conteudo, encerrarSessao, mensagemDe, sessao, t } from './api.js';
+import LedgerBar from './components/LedgerBar.js';
 import { itensNavegacao, parametro, rota } from './router.js';
 import { aplicarTema, previa } from './theme.js';
 import AuthView from './views/AuthView.js';
@@ -40,6 +41,7 @@ const TELAS = {
 };
 
 export default {
+  components: { LedgerBar },
   setup() {
     const atual = computed(() => TELAS[rota.value]);
     const itemAtual = computed(() => atual.value.item ?? rota.value);
@@ -84,7 +86,7 @@ export default {
   },
   template: `
     <header v-if="sessao.ativa" class="topo">
-      <p class="marca">{{ t('app.nome') }}</p>
+      <LedgerBar></LedgerBar>
       <nav :aria-label="t('ui.navegacao')">
         <ul>
           <li v-for="item in itens" :key="item.nome">

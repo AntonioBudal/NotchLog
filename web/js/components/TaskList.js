@@ -10,6 +10,10 @@ import {
 import { dataLocal, dataValida, diasEntre } from '../dates.js';
 import { areasVisiveis } from '../habits.js';
 import { atraso, opcoesDeProjeto } from '../projects.js';
+import ConfirmDialog from './ConfirmDialog.js';
+import SelectBox from './SelectBox.js';
+import StatusIcon from './StatusIcon.js';
+import StatusTabs from './StatusTabs.js';
 
 const FILTROS = ['aberta', 'concluida', 'descartada'];
 const TITULO_MAX = 200;
@@ -17,6 +21,7 @@ const NOVA = 'nova'; // no lugar do id, enquanto a criação é enviada
 const SEM_DATA = '9999-99-99'; // depois de qualquer data
 
 export default {
+  components: { ConfirmDialog, SelectBox, StatusIcon, StatusTabs },
   props: {
     projetoId: { type: String, default: null },
     hoje: { type: String, required: true },
@@ -55,6 +60,7 @@ export default {
     /* ------------------------------------ filtro ----------------------------------- */
 
     const filtro = ref('aberta');
+    const abas = FILTROS.map((id) => ({ id, texto: t(`tarefa.filtro_${id}`) }));
     // Concluídas e reabertas aqui: ficam à vista, com a ação inversa, até o filtro mudar.
     const visitadas = reactive(new Set());
 
@@ -298,8 +304,8 @@ export default {
     ler();
 
     return {
-      aberto, abrir, alternar, atraso, aviso, cancelar, criar, descartar, diasDeAtraso, enviando,
-      erro, erroLinha, erroNovo, filtrar, filtro, FILTROS, ler, lugares, NOVA, novo, raiz, salvar,
+      aberto, abas, abrir, alternar, atraso, aviso, cancelar, criar, descartar, diasDeAtraso, enviando,
+      erro, erroLinha, erroNovo, filtrar, filtro, ler, lugares, NOVA, novo, raiz, salvar,
       t, tarefas, TITULO_MAX, visiveis,
     };
   },
@@ -316,6 +322,8 @@ export default {
       </template>
       <p v-if="!tarefas && !erro" role="status">{{ t('ui.carregando') }}</p>
       <template v-if="tarefas">
+        <StatusTabs :rotulo="t('tarefa.situacao')" :opcoes="abas" :atual="filtro"
+          @escolher="filtrar"></StatusTabs>
         <form class="em-linha grupo nova" novalidate :aria-label="t('tarefa.nova')"
           @submit.prevent="criar" @input="erroNovo = null">
           <div class="campo largo">
@@ -335,15 +343,9 @@ export default {
           </button>
           <p v-if="erroNovo" id="erro-nova" class="mensagem" role="alert">{{ erroNovo.texto }}</p>
         </form>
-        <div class="alternador" role="group" :aria-label="t('tarefa.situacao')">
-          <button v-for="situacao in FILTROS" :key="situacao" type="button"
-            :aria-pressed="situacao === filtro" @click="filtrar(situacao)">
-            {{ t('tarefa.filtro_' + situacao) }}
-          </button>
-        </div>
         <p class="apoio aviso" role="status">{{ aviso }}</p>
-        <p v-if="visiveis.length === 0">{{ t('tarefa.nenhuma_' + filtro) }}</p>
-        <ul v-else class="linhas">
+        <p v-if="visiveis.length === 0" class="vazio">{{ t('tarefa.nenhuma_' + filtro) }}</p>
+        <ul v-else class="linhas tarefas">
           <li v-for="cada in visiveis" :key="cada.id" class="linha">
             <form v-if="aberto?.id === cada.id && aberto.modo === 'editar'" class="edicao" novalidate
               :aria-label="t('tarefa.editar') + ': ' + cada.titulo" @submit.prevent="salvar"
@@ -363,13 +365,15 @@ export default {
                 </div>
                 <div v-if="lugares.length > 1" class="campo largo">
                   <label for="tarefa-lugar">{{ t('tarefa.lugar') }}</label>
-                  <select id="tarefa-lugar" v-model="aberto.projeto_id"
-                    :aria-invalid="aberto.erro?.campo === 'projeto_id'"
-                    :aria-describedby="aberto.erro ? 'erro-tarefa' : null">
-                    <option v-for="opcao in lugares" :key="opcao.id ?? ''" :value="opcao.id">
-                      {{ opcao.texto }}
-                    </option>
-                  </select>
+                  <SelectBox>
+                    <select id="tarefa-lugar" v-model="aberto.projeto_id"
+                      :aria-invalid="aberto.erro?.campo === 'projeto_id'"
+                      :aria-describedby="aberto.erro ? 'erro-tarefa' : null">
+                      <option v-for="opcao in lugares" :key="opcao.id ?? ''" :value="opcao.id">
+                        {{ opcao.texto }}
+                      </option>
+                    </select>
+                  </SelectBox>
                 </div>
               </div>
               <p v-if="aberto.falhaProjetos" class="apoio" role="status">
@@ -379,7 +383,7 @@ export default {
                 {{ aberto.erro.texto }}
               </p>
               <div class="acoes">
-                <button type="submit" :aria-disabled="enviando.has(cada.id)">
+                <button type="submit" class="principal" :aria-disabled="enviando.has(cada.id)">
                   {{ t('ui.salvar') }}
                 </button>
                 <button type="button" class="discreto" :aria-disabled="enviando.has(cada.id)"
@@ -388,6 +392,7 @@ export default {
             </form>
             <template v-else>
               <div class="linha-topo">
+                <StatusIcon :situacao="cada.status"></StatusIcon>
                 <div class="linha-texto">
                   <span class="nome">{{ cada.titulo }}</span>
                   <span v-if="cada.data_prevista" class="apoio numero">
@@ -420,21 +425,19 @@ export default {
               <p v-if="erroLinha?.id === cada.id" class="mensagem" role="alert">
                 {{ erroLinha.texto }}
               </p>
-              <div v-if="aberto?.id === cada.id" class="confirmacao" role="group"
-                aria-labelledby="confirmar-descarte" @keydown.esc.prevent="cancelar">
+              <ConfirmDialog v-if="aberto?.id === cada.id" rotulo="confirmar-descarte"
+                @cancelar="cancelar">
                 <p id="confirmar-descarte">
                   {{ t(projetoId === null ? 'tarefa.confirmar_descarte_avulsa' : 'tarefa.confirmar_descarte', { tarefa: cada.titulo }) }}
                 </p>
                 <p v-if="aberto.erro" class="mensagem" role="alert">{{ aberto.erro.texto }}</p>
                 <div class="acoes">
-                  <button type="button" :aria-disabled="enviando.has(cada.id)"
+                  <button type="button" class="destrutivo" :aria-disabled="enviando.has(cada.id)"
                     @click="descartar(cada)">{{ t('tarefa.descartar') }}</button>
-                  <button type="button" class="discreto cancelar"
-                    :aria-disabled="enviando.has(cada.id)" @click="cancelar">
-                    {{ t('ui.cancelar') }}
-                  </button>
+                  <button type="button" class="cancelar" :aria-disabled="enviando.has(cada.id)"
+                    @click="cancelar">{{ t('ui.cancelar') }}</button>
                 </div>
-              </div>
+              </ConfirmDialog>
             </template>
           </li>
         </ul>

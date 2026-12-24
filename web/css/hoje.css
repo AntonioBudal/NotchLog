@@ -1,0 +1,209 @@
+/*
+ * hoje.css — Hoje: placa da data, plaquetas de duas faixas e a gaveta de outra data.
+ * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4. Chanfros,
+ * pontas e filetes são geometria do desenho e não mudam com a densidade.
+ * O contorno das plaquetas é feito em duas camadas, como o .chanfro de molduras.css.
+ */
+
+/* Data do dia e, ao lado ou embaixo, a última confirmação */
+.cabeca-dia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-3);
+}
+.cabeca-dia > .aviso {
+  flex: 1 1 14rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+.placa {
+  max-width: 100%;
+}
+.placa > .chanfro-corpo {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-3);
+  padding: var(--esp-1) var(--esp-4);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.placa-contagem {
+  padding-left: var(--esp-3);
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+/* Plaquetas: pontas à esquerda e à direita, na altura do encontro das faixas */
+.plaquetas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding-top: var(--esp-2);
+  list-style: none;
+}
+.plaqueta {
+  --ponta: 14px;
+  --emblema: 36px;
+
+  padding: 1px;
+  background: var(--muted);
+}
+.plaqueta.feita {
+  background: var(--border);
+}
+.plaqueta,
+.plaqueta-corpo {
+  clip-path: polygon(
+    var(--ponta) 0, calc(100% - var(--ponta)) 0, 100% 50%, calc(100% - var(--ponta)) 100%,
+    var(--ponta) 100%, 0 50%
+  );
+}
+/* Com um formulário aberto ou uma mensagem a peça fica alta: as pontas viram cantos cortados */
+.plaqueta:has(form.sessao-aberta, .correcao, .mensagem),
+.plaqueta:has(form.sessao-aberta, .correcao, .mensagem) > .plaqueta-corpo {
+  clip-path: polygon(
+    var(--ponta) 0, calc(100% - var(--ponta)) 0, 100% var(--ponta),
+    100% calc(100% - var(--ponta)), calc(100% - var(--ponta)) 100%, var(--ponta) 100%,
+    0 calc(100% - var(--ponta)), 0 var(--ponta)
+  );
+}
+.plaqueta-corpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--surface);
+}
+.plaqueta-corpo > * {
+  padding: var(--esp-1) calc(var(--ponta) + var(--esp-2)) var(--esp-1)
+    calc(var(--ponta) + var(--emblema) + var(--esp-3));
+}
+.plaqueta .emblema {
+  z-index: 1;
+  grid-row: 1 / 3;
+  grid-column: 1;
+  align-self: center;
+  margin-left: var(--ponta);
+  padding: 0;
+}
+/* Com a sessão aberta a faixa de baixo cresce: o emblema fica no encontro das duas */
+.plaqueta:has(form.sessao-aberta) .emblema {
+  --faixa: calc(1.1rem * 1.3 + 2 * var(--esp-1));
+
+  align-self: start;
+  margin-top: calc(var(--faixa) - var(--emblema) / 2);
+}
+.plaqueta-cima {
+  display: flex;
+  grid-row: 1;
+  grid-column: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--cal-0);
+}
+.plaqueta.feita .plaqueta-cima {
+  background: var(--bg);
+}
+.plaqueta .nome {
+  flex: 1 1 9rem;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  line-height: 1.3;
+}
+.etiqueta {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 var(--esp-1);
+  border: 1px solid var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plaqueta-baixo {
+  display: flex;
+  grid-row: 2;
+  grid-column: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-1) var(--esp-3);
+}
+.estado {
+  display: flex;
+  flex: 1 1 7rem;
+  flex-wrap: wrap;
+  gap: 0 var(--esp-3);
+  min-width: 0;
+  font-size: 0.9rem;
+}
+.plaqueta > .plaqueta-corpo > .correcao {
+  padding-top: var(--esp-2);
+  padding-bottom: var(--esp-2);
+  border-top: 1px solid var(--border);
+  border-left: 0;
+}
+.plaqueta > .plaqueta-corpo > .mensagem {
+  border-width: 1px 0 0;
+}
+
+/* Outra data: gaveta fechada no pé da tela, com a seta à direita */
+.gaveta > .caixa-topo {
+  color: var(--muted);
+  font-weight: 400;
+}
+.gaveta > .caixa-topo:hover,
+.gaveta.aberta > .caixa-topo {
+  color: var(--text);
+}
+.caixa.gaveta > .caixa-topo::before {
+  content: none;
+}
+.gaveta > .caixa-topo::after {
+  margin-left: auto;
+  font-size: 1.15em;
+  line-height: 1;
+  content: "▾";
+  content: "▾" / "";
+}
+.gaveta.aberta > .caixa-topo::after {
+  content: "▴";
+  content: "▴" / "";
+}
+
+@media (max-width: 639.98px) {
+  .placa > .chanfro-corpo {
+    gap: var(--esp-2);
+    padding: var(--esp-1) var(--esp-3);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+  }
+  .placa-contagem {
+    padding-left: var(--esp-2);
+  }
+  .plaqueta-corpo > * {
+    padding-right: calc(var(--ponta) + var(--esp-1));
+    padding-left: calc(var(--ponta) + var(--emblema) + var(--esp-2));
+  }
+  .plaqueta:has(form.sessao-aberta) .emblema {
+    --faixa: calc(44px + 2 * var(--esp-1));
+  }
+  .plaqueta .estado {
+    flex-basis: 5rem;
+  }
+  /* Campo, unidade curta e os dois botões em uma linha só a partir de 360px */
+  .plaqueta :is(.linha-controles, .entrada) {
+    gap: var(--esp-1);
+  }
+  .plaqueta .entrada input {
+    width: 4.25rem;
+  }
+  .plaqueta .entrada button {
+    padding: var(--esp-1) var(--esp-2);
+  }
+}

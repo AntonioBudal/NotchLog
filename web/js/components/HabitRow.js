@@ -1,4 +1,5 @@
-// HabitRow.js — um hábito em Hoje: números do dia, registro, desfazer e correção na própria linha.
+// HabitRow.js — um hábito em Hoje, em uma plaqueta de duas faixas: em cima, o nome e o projeto; em
+// baixo, os números do dia, o registro, o desfazer e, quando aberta, a correção.
 // Os números são sempre os do servidor: depois de gravar, a linha espera o `item` relido.
 import {
   computed, nextTick, ref, shallowRef, watch,
@@ -11,14 +12,18 @@ import { textoUltima } from '../habits.js';
 import { medidaDe } from '../measures/index.js';
 import { formatarNumero } from '../numbers.js';
 import { destino } from '../router.js';
+import HabitEmblem from './HabitEmblem.js';
 
 const SEM_VALOR = '–';
 const NO_PERIODO = { semana: 'hoje.na_semana', mes: 'hoje.no_mes' };
 const PERIODO_DA_FREQUENCIA = { x_por_semana: 'semana', x_por_mes: 'mes' };
 
 export default {
+  components: { HabitEmblem },
   props: {
     item: { type: Object, required: true },
+    esperado: Boolean, // esperado nesta data, e não só disponível para registro
+    projeto: { type: String, default: null }, // nome do projeto ligado
     data: { type: String, required: true },
   },
   emits: ['gravado', 'desatualizado'],
@@ -62,6 +67,14 @@ export default {
     });
 
     const ultima = computed(() => textoUltima(props.item.dias_desde_ultima_ocorrencia));
+
+    // Já registrado nesta data. Sem registro, a faixa de baixo diz isso antes dos números; em um
+    // hábito a perder, quem diz é a última ocorrência.
+    const marcado = computed(() => props.item.registros.length > 0);
+    const estado = computed(() => {
+      if (marcado.value || dono.value.direcao === 'perder') return numeros.value;
+      return [t(props.esperado ? 'hoje.pendente' : 'historico.sem_registro'), ...numeros.value];
+    });
 
     // Só quando o elemento que tinha o foco saiu da tela.
     async function recuperarFoco() {
@@ -158,53 +171,60 @@ export default {
     expose({ preenchendo: () => digitando || abertos.value !== null });
 
     return {
-      abertos, abrirCorrecao, comPagina, corrigir, desfazer, dono, entrada, enviando, erro, excluir,
-      fecharCorrecao, formatarData, marcar(sim) { digitando = sim; }, medida, numeros, raiz,
+      abertos, abrirCorrecao, comPagina, corrigir, desfazer, dono, entrada, enviando, erro, estado,
+      excluir, fecharCorrecao, formatarData, marcado, marcar(sim) { digitando = sim; }, medida, raiz,
       registrar, registravel, rotuloRegistro, t, ultima,
     };
   },
   template: `
-    <li ref="raiz" class="linha">
-      <div class="linha-topo">
-        <div class="linha-texto">
+    <li ref="raiz" class="plaqueta" :class="{ feita: marcado }">
+      <div class="plaqueta-corpo">
+        <HabitEmblem :direcao="dono.direcao" :tipo="dono.tipo_medida"
+          :frequencia="dono.frequencia?.tipo" :marcado="marcado"></HabitEmblem>
+        <div class="plaqueta-cima">
           <a v-if="comPagina" class="nome" :href="'#/habitos/' + dono.id">{{ dono.nome }}</a>
           <span v-else class="nome">{{ dono.nome }}</span>
-          <span v-if="numeros.length > 0" class="numero">{{ numeros.join(' · ') }}</span>
-          <span v-if="ultima" class="apoio numero">{{ ultima }}</span>
-          <span v-if="!medida" class="apoio">{{ t('medida.desconhecida') }}</span>
+          <span v-if="projeto" class="etiqueta">{{ projeto }}</span>
         </div>
-        <div v-if="medida" class="linha-controles">
-          <div v-if="registravel" v-show="!abertos" class="registro" @input="marcar(true)">
-            <component :is="medida.Entrada" ref="entrada" :habito="dono" :enviando="enviando"
-              :rotulo="dono.nome" @confirmar="registrar" @cancelar="marcar(false)"></component>
+        <div class="plaqueta-baixo">
+          <p class="estado">
+            <span v-if="estado.length > 0">{{ estado.join(' · ') }}</span>
+            <span v-if="ultima" class="apoio">{{ ultima }}</span>
+            <span v-if="!medida" class="apoio">{{ t('medida.desconhecida') }}</span>
+          </p>
+          <div v-if="medida" class="linha-controles">
+            <div v-if="registravel" v-show="!abertos" class="registro" @input="marcar(true)">
+              <component :is="medida.Entrada" ref="entrada" :habito="dono" :enviando="enviando"
+                :rotulo="dono.nome" @confirmar="registrar" @cancelar="marcar(false)"></component>
+            </div>
+            <template v-if="item.registros.length > 0 || abertos">
+              <button v-if="!medida.corrigivel" type="button" class="discreto acao-dia"
+                :aria-disabled="enviando" :aria-label="t('hoje.desfazer') + ': ' + dono.nome"
+                @click="desfazer">{{ t('hoje.desfazer') }}</button>
+              <button v-else type="button" class="discreto acao-dia" :aria-expanded="abertos !== null"
+                :aria-label="t(abertos ? 'hoje.fechar' : 'hoje.corrigir') + ': ' + dono.nome"
+                @click="abertos ? fecharCorrecao() : abrirCorrecao()">
+                {{ t(abertos ? 'hoje.fechar' : 'hoje.corrigir') }}
+              </button>
+            </template>
           </div>
-          <template v-if="item.registros.length > 0 || abertos">
-            <button v-if="!medida.corrigivel" type="button" class="discreto acao-dia"
-              :aria-disabled="enviando" :aria-label="t('hoje.desfazer') + ': ' + dono.nome"
-              @click="desfazer">{{ t('hoje.desfazer') }}</button>
-            <button v-else type="button" class="discreto acao-dia" :aria-expanded="abertos !== null"
-              :aria-label="t(abertos ? 'hoje.fechar' : 'hoje.corrigir') + ': ' + dono.nome"
-              @click="abertos ? fecharCorrecao() : abrirCorrecao()">
-              {{ t(abertos ? 'hoje.fechar' : 'hoje.corrigir') }}
-            </button>
-          </template>
         </div>
+        <ul v-if="abertos" class="correcao">
+          <li v-for="(registro, indice) in abertos" :key="registro.id">
+            <span v-if="registro.data !== data" class="apoio">{{ formatarData(registro.data) }}</span>
+            <div class="registro">
+              <component :is="medida.Entrada" :habito="dono" :valor="registro.valor"
+                :enviando="enviando"
+                :rotulo="rotuloRegistro(indice)"
+                @confirmar="corrigir(registro, $event)" @cancelar="fecharCorrecao"></component>
+            </div>
+            <button type="button" class="discreto" :aria-disabled="enviando"
+              :aria-label="t('hoje.excluir') + ': ' + rotuloRegistro(indice)"
+              @click="excluir(registro)">{{ t('hoje.excluir') }}</button>
+          </li>
+        </ul>
+        <p v-if="erro" class="mensagem" role="alert">{{ erro }}</p>
       </div>
-      <ul v-if="abertos" class="correcao">
-        <li v-for="(registro, indice) in abertos" :key="registro.id">
-          <span v-if="registro.data !== data" class="apoio">{{ formatarData(registro.data) }}</span>
-          <div class="registro">
-            <component :is="medida.Entrada" :habito="dono" :valor="registro.valor"
-              :enviando="enviando"
-              :rotulo="rotuloRegistro(indice)"
-              @confirmar="corrigir(registro, $event)" @cancelar="fecharCorrecao"></component>
-          </div>
-          <button type="button" class="discreto" :aria-disabled="enviando"
-            :aria-label="t('hoje.excluir') + ': ' + rotuloRegistro(indice)"
-            @click="excluir(registro)">{{ t('hoje.excluir') }}</button>
-        </li>
-      </ul>
-      <p v-if="erro" class="mensagem" role="alert">{{ erro }}</p>
     </li>
   `,
 };

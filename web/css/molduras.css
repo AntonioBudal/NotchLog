@@ -1,0 +1,427 @@
+/*
+ * molduras.css — o que Projetos, Hábitos e Personalização têm em comum: versaletes e botões de
+ * moldura dupla (.classico), divisor, slots, cantos cortados, escolha segmentada e emblemas em SVG.
+ * Mesmas regras de base.css: cor só dos tokens, espaço só de --esp-1 a --esp-4; respiros de
+ * molduras, losangos e emblemas são geometria do desenho.
+ */
+
+/* Serifa em versaletes: títulos de seção, rótulos das fichas e botões, salvo as abas, que são as mesmas de
+   Tarefas (abas.css). A forma curta de font-variant apaga o
+   alinhamento dos números, por isso ele é repetido */
+.classico :is(h2:not(:where(.trilho > h2)), button:not(:where(.aba)), dt, legend, .campo label, .ficha label),
+.classico p:is(.ficha-topo, .rotulo) {
+  font-family: var(--font-display);
+  font-variant: small-caps lining-nums tabular-nums;
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+.classico h2 {
+  font-size: 1.1rem;
+}
+.classico :is(dt, legend, .campo label, .ficha label),
+.classico p:is(.ficha-topo, .rotulo) {
+  font-size: 0.95rem;
+}
+/* Unidades e nomes escritos pela pessoa ficam como ela escreveu também nos versaletes */
+.classico :is(.literal, .campo label.literal) {
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  font-variant: normal;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+/* Em versaletes, "Data prevista (opcional)" pede mais largura para ficar em uma linha */
+.classico .nova > .campo:has([type="date"]) {
+  flex-basis: 13.75rem;
+}
+.classico button:not(:where(.aba)) {
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+/* Botões: borda externa, respiro e filete interno. Discretos, abas, caixas e alternadores têm
+   desenho próprio */
+.classico button:not(:where(.discreto, .aba, .caixa-topo, .alternador button)) {
+  position: relative;
+  padding: var(--esp-2) var(--esp-4);
+  border-color: var(--muted);
+  background: var(--surface);
+  text-align: center;
+}
+.classico button:not(:where(.discreto, .aba, .caixa-topo, .alternador button))::before,
+.classico .caixa-topo::after {
+  position: absolute;
+  inset: 2px;
+  border: 1px solid var(--border);
+  content: "";
+  pointer-events: none;
+}
+.classico button:not(:where(.discreto, .aba, .caixa-topo, .alternador button)):hover {
+  border-color: var(--text);
+}
+.classico button:not(:where(.discreto, .aba, .caixa-topo, .alternador button)):hover::before,
+.classico .caixa-topo:hover::after {
+  border-color: var(--muted);
+}
+.classico button.principal {
+  border-color: var(--accent);
+  background: var(--accent);
+  font-weight: 600;
+}
+.classico button.principal::before,
+.classico button.principal:hover::before {
+  border-color: var(--surface);
+}
+.classico button.destrutivo {
+  border-color: var(--text);
+}
+.classico .acoes button {
+  min-width: 8rem;
+}
+.classico .definicao .acoes button {
+  min-width: 0;
+}
+.classico .linha-controles button {
+  padding: var(--esp-1) var(--esp-3);
+}
+.classico .linha-controles button.discreto {
+  padding: var(--esp-1) var(--esp-2);
+}
+.classico .caixa-topo {
+  position: relative;
+  padding: var(--esp-3);
+}
+.classico button.caixa-topo {
+  justify-content: center;
+}
+.classico .contagem {
+  font-variant: lining-nums tabular-nums;
+}
+
+/* Alternador: a borda de cada opção faz o filete interno */
+.classico .alternador {
+  padding: 2px;
+  border-color: var(--muted);
+}
+.classico .alternador button {
+  border: 1px solid var(--border);
+}
+.classico .alternador button + button {
+  margin-left: -1px;
+}
+.classico .alternador button[aria-pressed="true"] {
+  background: var(--bg);
+  border-bottom: 2px solid var(--accent);
+}
+
+/* Divisor entre seções */
+.divisor {
+  display: flex;
+  align-items: center;
+}
+.divisor::before,
+.divisor::after {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  content: "";
+}
+.divisor svg {
+  flex: none;
+  width: 36px;
+  height: 12px;
+  fill: none;
+  stroke: var(--muted);
+}
+.divisor .nucleo {
+  fill: var(--muted);
+  stroke: none;
+}
+
+/* O filete do título e o do alto dos slots seriam dois seguidos */
+section > h2:has(+ .slots) {
+  padding: 0;
+  border: 0;
+}
+
+/* Slots: faixas separadas por filetes que terminam em losangos */
+.slots {
+  position: relative;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+.slot {
+  position: relative;
+  display: grid;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-3);
+  padding: var(--esp-3);
+  border-bottom: 1px solid var(--border);
+}
+.slot:hover {
+  background: var(--surface);
+}
+.slots::before,
+.slots::after,
+.slot::before,
+.slot::after {
+  position: absolute;
+  z-index: 1;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--muted);
+  background: var(--bg);
+  content: "";
+  pointer-events: none;
+  transform: rotate(45deg);
+}
+.slots::before,
+.slots::after {
+  top: -4px;
+}
+.slot::before,
+.slot::after {
+  bottom: -4px;
+}
+.slots::before,
+.slot::before {
+  left: 0;
+}
+.slots::after,
+.slot::after {
+  right: 0;
+}
+.slot-numero {
+  min-width: 1.5ch;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1;
+  text-align: right;
+}
+.slot:hover .slot-numero {
+  color: var(--text);
+}
+.slot-separador {
+  width: 6px;
+  height: 32px;
+  fill: var(--muted);
+}
+.slot:hover .slot-separador {
+  fill: var(--text);
+}
+.slot-centro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  min-width: 0;
+}
+.slot .nome {
+  min-height: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+/* O slot inteiro leva à página do item */
+.slot .nome::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+/* Título com emblema ou resumo ao lado: o filete passa para o conjunto */
+.titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-3);
+  padding-bottom: var(--esp-2);
+  border-bottom: 1px solid var(--border);
+}
+.titulo > h1 {
+  padding: 0;
+  border: 0;
+}
+.titulo > .resumo {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Cantos cortados: a placa da data em Hoje e os cartões de tema. Uma borda não acompanha clip-path; a
+   peça de fora é cheia na cor do filete e a de dentro, 1px menor em cada lado e com o mesmo recorte,
+   deixa à vista só o contorno */
+.chanfro {
+  --corte: 9px;
+
+  padding: 1px;
+  background: var(--muted);
+}
+.chanfro,
+.chanfro-corpo {
+  clip-path: polygon(
+    var(--corte) 0, calc(100% - var(--corte)) 0, 100% var(--corte), 100% calc(100% - var(--corte)),
+    calc(100% - var(--corte)) 100%, var(--corte) 100%, 0 calc(100% - var(--corte)), 0 var(--corte)
+  );
+}
+.chanfro-corpo {
+  background: var(--surface);
+}
+
+/* Emblemas (HabitEmblem.js e AreaEmblem.js): traço na cor do texto; o centro fica vazado e, com o
+   registro do dia, cheio */
+.emblema {
+  display: block;
+  flex: none;
+  stroke-width: 1.1;
+}
+.emblema-fundo {
+  fill: var(--bg);
+  stroke: none;
+}
+.emblema-marcas {
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+.emblema-cheio {
+  fill: currentColor;
+}
+.emblema.marcado > .emblema-centro {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+/* Cabeçalho de grupo: sinal, nome, trilho fino, contagem e seta */
+.trilho {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  padding: var(--esp-1) 0;
+  list-style: none;
+  cursor: var(--cursor-acao);
+}
+.trilho::-webkit-details-marker {
+  display: none;
+}
+.trilho > h2 {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.trilho > .sinal {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.trilho > .contagem {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--esp-2);
+  color: var(--text);
+}
+.trilho > .contagem::before {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  content: "";
+}
+.trilho::after {
+  width: 0.9em;
+  color: var(--muted);
+  line-height: 1;
+  content: "▸";
+  content: "▸" / "";
+}
+[open] > .trilho::after {
+  content: "▾";
+  content: "▾" / "";
+}
+.trilho:hover::after {
+  color: var(--text);
+}
+
+/* Escolha segmentada: radios nativos, transparentes, cobrindo cada segmento */
+.segmentado {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  background: var(--surface);
+}
+.segmentado label {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-2);
+  min-width: 0;
+  padding: var(--esp-1) var(--esp-3);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.3;
+  text-align: center;
+}
+.segmentado label + label {
+  margin-left: -1px;
+}
+.segmentado input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+.segmentado label:hover {
+  color: var(--text);
+}
+.segmentado label:has(:checked) {
+  border-bottom-color: var(--accent);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+}
+.segmentado label:has(:focus-visible) {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.segmentado label:has(:disabled) {
+  opacity: 0.55;
+}
+.segmentado .icone {
+  width: 14px;
+  height: 14px;
+}
+/* Com cores forçadas o fundo e o filete não distinguem a escolha: o radio volta a aparecer */
+@media (forced-colors: active) {
+  .segmentado input {
+    position: static;
+    width: auto;
+    height: auto;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .trilho,
+  .segmentado label {
+    min-height: 44px;
+  }
+  .segmentado label {
+    padding: var(--esp-1);
+    font-size: 0.8rem;
+    overflow-wrap: normal;
+  }
+  .segmentado label:has(.icone) {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+}

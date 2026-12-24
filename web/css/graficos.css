@@ -1,5 +1,5 @@
 /*
- * graficos.css — histórico do hábito (alternador, grades do calendário, linha no tempo e lista crua)
+ * graficos.css — histórico do hábito (grades do calendário, linha no tempo e lista crua)
  * e gráfico de escopo do projeto.
  * Mesmas regras de base.css: cor e fonte só dos tokens, espaço só de --esp-1 a --esp-4. As cores do
  * SVG vêm só destas classes, nunca de atributos.
@@ -12,17 +12,6 @@
   min-width: 0;
 }
 
-/* Alternador: opções lado a lado; a atual tem contorno mais forte, como em .opcoes */
-.alternador {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--esp-1);
-}
-.alternador button[aria-pressed="true"] {
-  border-color: var(--text);
-  font-weight: 600;
-}
-
 /* Lista crua */
 .registro-linha .valor {
   font-weight: 600;
@@ -30,31 +19,13 @@
 .nota {
   white-space: pre-wrap;
 }
-.edicao,
-.confirmacao {
+.edicao {
   display: flex;
   flex-direction: column;
   gap: var(--esp-3);
 }
-.edicao {
-  padding: var(--esp-2) 0;
-}
 .edicao > .curto {
   max-width: 11rem;
-}
-.confirmacao {
-  padding: var(--esp-2) 0 var(--esp-2) var(--esp-3);
-  border-left: 1px solid var(--border);
-}
-.campo textarea {
-  width: 100%;
-  padding: var(--esp-2);
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  resize: vertical;
 }
 
 /* Controles e textos dos gráficos */

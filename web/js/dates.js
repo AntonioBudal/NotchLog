@@ -90,3 +90,21 @@ export function formatarMes(texto, curto = false) {
     month: 'long', year: 'numeric',
   }).format(paraData(texto));
 }
+
+// "23 dez 2026"
+export function formatarDataCurta(texto) {
+  const [ano, , dia] = texto.split('-');
+  return `${Number(dia)} ${formatarMes(texto, true).replace('.', '')} ${ano}`;
+}
+
+// "quarta-feira · 23 dez 2026"
+export function formatarDataPlaca(texto) {
+  const semana = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(paraData(texto));
+  return `${semana} · ${formatarDataCurta(texto)}`;
+}
+
+// "23/12" ou, fora do ano de `hoje`, "10/01/27".
+export function formatarDataCompacta(texto, hoje) {
+  const [ano, mes, dia] = texto.split('-');
+  return ano === hoje.slice(0, 4) ? `${dia}/${mes}` : `${dia}/${mes}/${ano.slice(-2)}`;
+}
